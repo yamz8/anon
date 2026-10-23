@@ -107,5 +107,8 @@ private:
 // suggests it. When this is set anon never calls the file clean.
 QString burnedInRisk(const dicom::File &file);
 QString shiftDates(const QString &value, const QByteArray &vr, int days);
+// What a replacement for a value of this VR must look like, as a sentence.
+QString formatHint(const QByteArray &vr);
 // Why a replacement value can't be written, or an empty string if it can.
-QString replacementError(const QString &value);
+// Without a VR, only the character repertoire is checked.
+QString replacementError(const QString &value, const QByteArray &vr = {});

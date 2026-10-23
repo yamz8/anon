@@ -7,6 +7,7 @@
 #include <QFutureWatcher>
 #include <QObject>
 #include <QVariantList>
+#include <optional>
 
 // The window's state: the files opened, the profile being edited, and the
 // preview of what the profile does to the selected file.
@@ -32,6 +33,8 @@ class Backend : public QObject {
     Q_PROPERTY(double progress READ progress NOTIFY progressChanged)
     Q_PROPERTY(QString status READ status NOTIFY statusChanged)
     Q_PROPERTY(bool statusIsError READ statusIsError NOTIFY statusChanged)
+    Q_PROPERTY(QString statusNote READ statusNote NOTIFY statusChanged)
+    Q_PROPERTY(QVariantList fileChanges READ fileChanges NOTIFY rowsChanged)
     Q_PROPERTY(bool unexported READ unexported NOTIFY unexportedChanged)
 
 public:
@@ -68,6 +71,8 @@ public:
     double progress() const { return m_progress; }
     QString status() const { return m_status; }
     bool statusIsError() const { return m_statusIsError; }
+    QString statusNote() const { return m_statusNote; }
+    QVariantList fileChanges() const { return m_fileChanges; }
     bool unexported() const;
     const Profile &profile() const { return m_profile; }
 
@@ -77,6 +82,8 @@ public:
     Q_INVOKABLE void setAction(int row, const QString &action);
     Q_INVOKABLE void setReplacement(int row, const QString &value);
     Q_INVOKABLE void resetTag(int row);
+    Q_INVOKABLE QString replacementHint(int row) const;
+    Q_INVOKABLE QString replacementProblem(int row, const QString &value) const;
     Q_INVOKABLE void undo();
     Q_INVOKABLE void redo();
     Q_INVOKABLE void anonymize();
@@ -111,7 +118,8 @@ private:
     void changeProfile(const Profile &next);
     void refresh();
     void setBusy(bool busy);
-    void setStatus(const QString &message, bool error = false);
+    // The note is a warning after a message that is itself good news.
+    void setStatus(const QString &message, bool error = false, const QString &note = {});
     void finishLoad();
     void finishRun();
 
@@ -130,6 +138,10 @@ private:
     double m_progress = 0;
     QString m_status;
     bool m_statusIsError = false;
+    QString m_statusNote;
+    QVariantList m_fileChanges;
+    // The profile the per-file counts were made with; they are stale otherwise.
+    std::optional<Profile> m_countedProfile;
     QString m_pendingOutput;
     bool m_exported = false;
     Profile m_exportedProfile;

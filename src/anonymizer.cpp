@@ -185,7 +185,7 @@ bool Profile::fromJson(const QJsonObject &object, Profile *profile, QString *err
         }
         if (entry.contains("value")) {
             const QString value = entry.value("value").toString();
-            const QString problem = replacementError(value);
+            const QString problem = replacementError(value, dictionary::vrFor(tag));
             if (!problem.isEmpty()) {
                 *error = tr("The value for %1: %2").arg(it.key(), problem);
                 return false;
@@ -246,7 +246,24 @@ QString shiftDates(const QString &value, const QByteArray &vr, int days) {
     return shifted.join('\\');
 }
 
-QString replacementError(const QString &value) {
+QString formatHint(const QByteArray &vr) {
+    if (vr == "DA") return tr("Enter a date as YYYYMMDD.");
+    if (vr == "TM") return tr("Enter a time as HHMMSS.");
+    if (vr == "DT") return tr("Enter a date and time as YYYYMMDDHHMMSS.");
+    if (vr == "AS") return tr("Enter an age as three digits and D, W, M, or Y, like 045Y.");
+    if (vr == "IS") return tr("Enter a whole number.");
+    if (vr == "DS") return tr("Enter a decimal number of up to 16 characters.");
+    if (vr == "UI") return tr("Enter a UID of digits and dots, up to 64 characters.");
+    if (vr == "CS") return tr("Enter up to 16 capital letters, digits, spaces, or underscores.");
+    if (vr == "AE" || vr == "SH") return tr("Enter up to 16 characters.");
+    if (vr == "LO" || vr == "PN") return tr("Enter up to 64 characters.");
+    if (vr == "ST") return tr("Enter up to 1024 characters.");
+    if (vr == "LT") return tr("Enter up to 10240 characters.");
+    if (vr.isEmpty() || vr == "UN" || isStringVr(vr)) return {};
+    return tr("This tag holds binary data, so it can only be emptied.");
+}
+
+QString replacementError(const QString &value, const QByteArray &vr) {
     // DICOM's default character repertoire is ASCII; anything else would need
     // the file's character set changed too. A backslash would split the value
     // into several.
@@ -256,7 +273,41 @@ QString replacementError(const QString &value) {
         if (c.unicode() < 0x20 || c.unicode() > 0x7E)
             return tr("Replacement values must be plain ASCII text.");
     }
-    return {};
+    if (value.isEmpty() || vr.isEmpty() || vr == "UN")
+        return {};
+
+    auto matches = [&](const char *pattern) {
+        return QRegularExpression(QString::fromLatin1(pattern)).match(value).hasMatch();
+    };
+    bool fits = true;
+    if (vr == "DA")
+        fits = value.size() == 8 && QDate::fromString(value, QStringLiteral("yyyyMMdd")).isValid();
+    else if (vr == "TM")
+        fits = matches(R"(^([01]\d|2[0-3])([0-5]\d([0-5]\d(\.\d{1,6})?)?)?$)");
+    else if (vr == "DT")
+        fits = matches(R"(^\d{4}(\d{2}(\d{2}(\d{2}(\d{2}(\d{2}(\.\d{1,6})?)?)?)?)?)?([+-]\d{4})?$)") &&
+               (value.size() < 8 || QDate::fromString(value.left(8), QStringLiteral("yyyyMMdd")).isValid());
+    else if (vr == "AS")
+        fits = matches(R"(^\d{3}[DWMY]$)");
+    else if (vr == "IS")
+        fits = matches(R"(^[+-]?\d{1,11}$)") && qAbs(value.toLongLong()) <= 2147483647LL;
+    else if (vr == "DS")
+        fits = value.size() <= 16 && matches(R"(^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$)");
+    else if (vr == "UI")
+        fits = value.size() <= 64 && matches(R"(^(0|[1-9]\d*)(\.(0|[1-9]\d*))*$)");
+    else if (vr == "CS")
+        fits = matches(R"(^[A-Z0-9 _]{1,16}$)");
+    else if (vr == "AE" || vr == "SH")
+        fits = value.size() <= 16;
+    else if (vr == "LO" || vr == "PN")
+        fits = value.size() <= 64;
+    else if (vr == "ST")
+        fits = value.size() <= 1024;
+    else if (vr == "LT")
+        fits = value.size() <= 10240;
+    else if (!isStringVr(vr))
+        fits = false;
+    return fits ? QString() : formatHint(vr);
 }
 
 QString burnedInRisk(const File &file) {

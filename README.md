@@ -129,7 +129,9 @@ anon open [path]
 
 `dates` is `clean`, `keep`, or `shift`. Tag actions are `keep`, `remove`,
 `replace` (with an optional `value`), and `hash`. Replacement values must be
-plain ASCII without backslashes; a profile with any other value is refused.
+plain ASCII without backslashes and fit the tag's type (a date as
+`YYYYMMDD`, a code string in capitals, and so on); a profile with any other
+value is refused.
 The tags anon writes to record the de-identification can't be changed.
 
 ## Languages

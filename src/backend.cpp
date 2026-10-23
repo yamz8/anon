@@ -141,6 +141,7 @@ void Backend::finishLoad() {
     }
     m_input = result.input;
     m_files = result.files;
+    m_countedProfile.reset();
     m_skipped = result.skipped;
     m_current = 0;
     m_exported = false;
@@ -148,18 +149,31 @@ void Backend::finishLoad() {
     refresh();
     emit unexportedChanged();
 
-    QStringList parts{tr("Opened %n DICOM files.", "", int(m_files.size()))};
+    QStringList notes;
     if (!m_skipped.isEmpty())
-        parts << tr("%n other files skipped.", "", int(m_skipped.size()));
+        notes << tr("%n other files skipped.", "", int(m_skipped.size()));
     if (errorCount())
-        parts << tr("%n files can't be read; see their errors.", "", errorCount());
-    setStatus(parts.join(' '), errorCount() > 0);
+        notes << tr("%n files can't be read; see their errors.", "", errorCount());
+    setStatus(tr("Opened %n DICOM files.", "", int(m_files.size())), false, notes.join(' '));
 }
 
 void Backend::refresh() {
     m_rows.clear();
     m_diffRows.clear();
     m_changeCount = 0;
+    if (!(m_countedProfile && *m_countedProfile == m_profile)) {
+        // Every file's count, for the file list. Only headers are held, so
+        // this stays quick even for a large series.
+        m_fileChanges.clear();
+        for (const auto &file : m_files) {
+            int changes = 0;
+            if (file.error.isEmpty())
+                for (const auto &row : m_anonymizer.preview(file.header, m_profile))
+                    changes += row.changed;
+            m_fileChanges << changes;
+        }
+        m_countedProfile = m_profile;
+    }
     if (m_current >= 0 && m_files[m_current].error.isEmpty()) {
         for (const auto &row : m_anonymizer.preview(m_files[m_current].header, m_profile)) {
             QVariantMap map = rowMap(row);
@@ -204,7 +218,7 @@ void Backend::setReplacement(int row, const QString &value) {
     Tag tag;
     if (map.value("locked").toBool() || !parseTag(map.value("tag").toString(), &tag))
         return;
-    const QString problem = replacementError(value);
+    const QString problem = replacementError(value, map.value("vr").toString().toLatin1());
     if (!problem.isEmpty()) {
         setStatus(problem, true);
         return;
@@ -213,6 +227,18 @@ void Backend::setReplacement(int row, const QString &value) {
     next.actions.insert(tag, Action::Replace);
     next.values.insert(tag, value);
     changeProfile(next);
+}
+
+QString Backend::replacementHint(int row) const {
+    if (row < 0 || row >= m_rows.size())
+        return {};
+    return formatHint(m_rows[row].toMap().value("vr").toString().toLatin1());
+}
+
+QString Backend::replacementProblem(int row, const QString &value) const {
+    if (row < 0 || row >= m_rows.size())
+        return {};
+    return replacementError(value, m_rows[row].toMap().value("vr").toString().toLatin1());
 }
 
 void Backend::resetTag(int row) {
@@ -364,14 +390,14 @@ void Backend::finishRun() {
     m_exported = result.failed == 0 && result.error.isEmpty();
     emit unexportedChanged();
 
-    QStringList parts{tr("Wrote %n anonymized files.", "", result.written)};
+    QStringList notes;
     if (result.failed)
-        parts << tr("%n files failed.", "", result.failed);
+        notes << tr("%n files failed.", "", result.failed);
     if (result.risky)
-        parts << tr("%n files may show patient details in their pixels; check them before sharing.", "", result.risky);
+        notes << tr("%n files may show patient details in their pixels; check them before sharing.", "", result.risky);
     if (!result.error.isEmpty())
-        parts << result.error;
-    setStatus(parts.join(' '), result.failed > 0 || result.risky > 0 || !result.error.isEmpty());
+        notes << result.error;
+    setStatus(tr("Wrote %n anonymized files.", "", result.written), false, notes.join(' '));
 }
 
 void Backend::setBusy(bool busy) {
@@ -381,9 +407,10 @@ void Backend::setBusy(bool busy) {
     emit busyChanged();
 }
 
-void Backend::setStatus(const QString &message, bool error) {
+void Backend::setStatus(const QString &message, bool error, const QString &note) {
     m_status = message;
     m_statusIsError = error;
+    m_statusNote = note;
     emit statusChanged();
 }
 

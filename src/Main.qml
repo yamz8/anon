@@ -196,6 +196,7 @@ ApplicationWindow {
             Rectangle {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 52
+                visible: backend.files.length > 0
                 color: win.color
 
                 RowLayout {
@@ -208,7 +209,8 @@ ApplicationWindow {
                     ComboBox {
                         id: dateBox
                         focusPolicy: Qt.NoFocus
-                        Layout.preferredWidth: 220
+                        flat: true
+                        Layout.preferredWidth: 200
                         textRole: "text"
                         valueRole: "key"
                         model: [
@@ -216,7 +218,11 @@ ApplicationWindow {
                             { key: "shift", text: qsTr("Shift per patient") },
                             { key: "keep", text: qsTr("Keep") }
                         ]
-                        Layout.preferredHeight: 44
+                        Layout.preferredHeight: 36
+                        background: Rectangle {
+                            radius: Math.min(4, theme.radius)
+                            color: dateBox.hovered || dateBox.pressed ? "#24242a" : "#1b1b20"
+                        }
                         // indexOfValue() runs before the model is built, so look it up directly.
                         currentIndex: ["clean", "shift", "keep"].indexOf(backend.dateMode)
                         onActivated: backend.dateMode = currentValue
@@ -256,19 +262,6 @@ ApplicationWindow {
                 Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: win.lineColor }
             }
 
-            NoticeBar {
-                Layout.fillWidth: true
-                visible: backend.burnedIn !== ""
-                tint: win.warn
-                text: qsTr("Pixels may show patient details. %1 anon only edits tags, so this file is not confirmed clean: inspect the images before sharing them.").arg(backend.burnedIn)
-            }
-            NoticeBar {
-                Layout.fillWidth: true
-                visible: backend.fileError !== ""
-                tint: win.danger
-                text: qsTr("This file can't be anonymized: %1").arg(backend.fileError)
-            }
-
             RowLayout {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
@@ -295,6 +288,11 @@ ApplicationWindow {
                             focusPolicy: Qt.NoFocus
                             highlighted: index === backend.currentFile
                             onClicked: backend.currentFile = index
+                            ToolTip.visible: hovered && ToolTip.text !== ""
+                            ToolTip.delay: 400
+                            ToolTip.text: modelData.error ? qsTr("Can't be anonymized: %1").arg(modelData.error)
+                                        : modelData.risk ? qsTr("May show patient details in its pixels")
+                                        : ""
                             contentItem: RowLayout {
                                 spacing: 8
                                 Rectangle {
@@ -309,6 +307,13 @@ ApplicationWindow {
                                     elide: Text.ElideMiddle
                                     color: modelData.error ? win.danger : win.textColor
                                 }
+                                Label {
+                                    visible: !modelData.error
+                                    // Reads translator.language so a language switch re-formats it.
+                                    text: translator.language, Number(backend.fileChanges[index] || 0).toLocaleString(Qt.locale(), 'f', 0)
+                                    color: win.dim
+                                    font.pixelSize: 12
+                                }
                             }
                         }
                     }
@@ -320,15 +325,56 @@ ApplicationWindow {
                     Layout.fillHeight: true
                     spacing: 0
 
+                    NoticeBar {
+                        Layout.fillWidth: true
+                        visible: backend.burnedIn !== ""
+                        tint: win.warn
+                        text: qsTr("Pixels may show patient details. %1 anon only edits tags, so this file is not confirmed clean: inspect the images before sharing them.").arg(backend.burnedIn)
+                    }
+
                     TagRow {
                         Layout.fillWidth: true
                         header: true
                         visible: backend.rows.length > 0 && !win.showDiff
                     }
 
+                    Item {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        visible: backend.fileError !== ""
+
+                        ColumnLayout {
+                            anchors.centerIn: parent
+                            width: Math.min(parent.width - 64, 520)
+                            spacing: 10
+                            Label {
+                                Layout.alignment: Qt.AlignHCenter
+                                text: qsTr("Can't anonymize this file")
+                                font.pixelSize: 20
+                                color: win.danger
+                            }
+                            Label {
+                                Layout.fillWidth: true
+                                horizontalAlignment: Text.AlignHCenter
+                                wrapMode: Text.WordWrap
+                                textFormat: Text.PlainText
+                                text: backend.fileError
+                                color: win.textColor
+                            }
+                            Label {
+                                Layout.fillWidth: true
+                                horizontalAlignment: Text.AlignHCenter
+                                wrapMode: Text.WordWrap
+                                text: qsTr("Anonymizing skips it and lists it as failed.")
+                                color: win.dim
+                            }
+                        }
+                    }
+
                     StackLayout {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
+                        visible: backend.fileError === ""
                         currentIndex: win.showDiff ? 1 : 0
 
                         ListView {
@@ -374,19 +420,39 @@ ApplicationWindow {
                 visible: win.current !== null
                 color: win.surface
 
-                Label {
+                ColumnLayout {
                     id: detail
-                    anchors.fill: parent
-                    anchors.margins: 8
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
                     anchors.leftMargin: 16
-                    verticalAlignment: Text.AlignVCenter
-                    elide: Text.ElideRight
-                    color: win.textColor
-                    textFormat: Text.PlainText
-                    text: win.current
-                          ? qsTr("%1 %2 (%3) · %4 · %5").arg(win.current.tag).arg(win.current.name).arg(win.current.vr)
-                                .arg(win.actionLabel(win.current.action)).arg(win.current.reason || qsTr("Not in the profile"))
-                          : ""
+                    anchors.rightMargin: 16
+                    spacing: 2
+
+                    Label {
+                        Layout.fillWidth: true
+                        elide: Text.ElideRight
+                        color: win.textColor
+                        textFormat: Text.PlainText
+                        text: win.current
+                              ? qsTr("%1 %2 (%3) · %4 · %5").arg(win.current.tag).arg(win.current.name).arg(win.current.vr)
+                                    .arg(win.actionLabel(win.current.action)).arg(win.current.reason || qsTr("Not in the profile"))
+                              : ""
+                    }
+                    // The whole values, which the table cuts short.
+                    Label {
+                        Layout.fillWidth: true
+                        wrapMode: Text.WrapAnywhere
+                        maximumLineCount: 3
+                        elide: Text.ElideRight
+                        textFormat: Text.PlainText
+                        font.family: "monospace"
+                        color: win.dim
+                        text: !win.current ? ""
+                            : !win.current.changed ? (win.current.original || qsTr("(empty)"))
+                            : win.current.removed ? qsTr("%1 → removed").arg(win.current.original || qsTr("(empty)"))
+                            : qsTr("%1 → %2").arg(win.current.original || qsTr("(empty)")).arg(win.current.value || qsTr("(empty)"))
+                    }
                 }
                 Rectangle { anchors.top: parent.top; width: parent.width; height: 1; color: win.lineColor }
             }
@@ -414,10 +480,19 @@ ApplicationWindow {
                         indeterminate: backend.progress === 0
                         value: backend.progress
                     }
+                    // Whichever comes last takes the free width, so a long
+                    // message elides there and "? Shortcuts" stays right.
                     Label {
-                        Layout.fillWidth: true
+                        Layout.fillWidth: backend.statusNote === ""
                         text: backend.status
                         color: backend.statusIsError ? win.warn : win.dim
+                        elide: Text.ElideRight
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        visible: backend.statusNote !== ""
+                        text: backend.statusNote
+                        color: win.warn
                         elide: Text.ElideRight
                     }
                     Label {
@@ -433,7 +508,7 @@ ApplicationWindow {
             anchors.centerIn: parent
             visible: backend.files.length === 0
             spacing: 14
-            width: Math.min(parent.width - 64, 520)
+            width: Math.min(parent.width - 64, 600)
 
             Label {
                 Layout.alignment: Qt.AlignHCenter
@@ -446,7 +521,14 @@ ApplicationWindow {
                 horizontalAlignment: Text.AlignHCenter
                 wrapMode: Text.WordWrap
                 color: win.dim
-                text: qsTr("anon writes anonymized copies to a separate folder and never changes the originals. It is not a certified de-identification tool: check the output before you share it.")
+                text: qsTr("anon writes anonymized copies to a separate folder and never changes the originals.")
+            }
+            Label {
+                Layout.fillWidth: true
+                horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.WordWrap
+                color: win.dim
+                text: qsTr("It is not a certified de-identification tool: check the output before you share it.")
             }
             RowLayout {
                 Layout.alignment: Qt.AlignHCenter
@@ -486,20 +568,56 @@ ApplicationWindow {
         // A dark scrim; Material's own dims a dark window towards grey.
         Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.6) }
         title: win.current ? qsTr("Replace %1").arg(win.current.name) : ""
+        background: Rectangle { color: win.surface; radius: theme.radius; border.color: win.lineColor }
+        header: Label {
+            text: parent.title
+            padding: 24
+            bottomPadding: 8
+            font.pixelSize: 20
+            color: win.textColor
+            elide: Text.ElideRight
+        }
+        readonly property string problem: visible ? backend.replacementProblem(win.currentRow, editField.text) : ""
         onOpened: { editField.forceActiveFocus(); editField.selectAll() }
         onAccepted: backend.setReplacement(win.currentRow, editField.text)
 
-        TextField {
-            id: editField
-            Material.roundedScale: theme.radius
+        ColumnLayout {
             width: parent.width
-            placeholderText: qsTr("New value (empty to clear it)")
-            onAccepted: editDialog.accept()
+            spacing: 8
+
+            Label {
+                Layout.fillWidth: true
+                elide: Text.ElideRight
+                textFormat: Text.PlainText
+                color: win.dim
+                text: win.current ? qsTr("Original: %1").arg(win.current.original || qsTr("(empty)")) : ""
+            }
+            TextField {
+                id: editField
+                Layout.fillWidth: true
+                Material.roundedScale: theme.radius
+                placeholderText: qsTr("New value (empty to clear it)")
+                onAccepted: if (editDialog.problem === "") editDialog.accept()
+            }
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.WordWrap
+                visible: text !== ""
+                text: editDialog.problem || backend.replacementHint(win.currentRow)
+                color: editDialog.problem ? win.danger : win.dim
+            }
         }
 
         footer: DialogButtonBox {
+            background: Item {}
             Button { Material.roundedScale: theme.radius; text: qsTr("Cancel"); flat: true; DialogButtonBox.buttonRole: DialogButtonBox.RejectRole }
-            Button { Material.roundedScale: theme.radius; text: qsTr("Replace"); flat: true; DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole }
+            Button {
+                Material.roundedScale: theme.radius
+                text: qsTr("Replace")
+                flat: true
+                enabled: editDialog.problem === ""
+                DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
+            }
         }
     }
 
@@ -512,6 +630,15 @@ ApplicationWindow {
         // A dark scrim; Material's own dims a dark window towards grey.
         Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, 0.6) }
         title: qsTr("Quit without anonymizing?")
+        background: Rectangle { color: win.surface; radius: theme.radius; border.color: win.lineColor }
+        header: Label {
+            text: parent.title
+            padding: 24
+            bottomPadding: 8
+            font.pixelSize: 20
+            color: win.textColor
+            elide: Text.ElideRight
+        }
         onAccepted: { win.forceQuit = true; Qt.quit() }
 
         Label {
@@ -521,6 +648,7 @@ ApplicationWindow {
         }
 
         footer: DialogButtonBox {
+            background: Item {}
             Button { Material.roundedScale: theme.radius; text: qsTr("Cancel"); flat: true; DialogButtonBox.buttonRole: DialogButtonBox.RejectRole }
             Button { Material.roundedScale: theme.radius; text: qsTr("Quit"); flat: true; DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole }
         }

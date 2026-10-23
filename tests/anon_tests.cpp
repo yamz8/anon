@@ -522,6 +522,30 @@ private slots:
         QVERIFY2(error.contains("backslash"), qPrintable(error));
     }
 
+    void checksReplacementsAgainstTheirVr()
+    {
+        QVERIFY(replacementError("20240315", "DA").isEmpty());
+        QVERIFY(!replacementError("2024031", "DA").isEmpty());
+        QVERIFY(!replacementError("20240231", "DA").isEmpty());
+        QVERIFY(replacementError("101500", "TM").isEmpty());
+        QVERIFY(!replacementError("251500", "TM").isEmpty());
+        QVERIFY(replacementError("045Y", "AS").isEmpty());
+        QVERIFY(!replacementError("45 years", "AS").isEmpty());
+        QVERIFY(replacementError("1.2.3", "UI").isEmpty());
+        QVERIFY(!replacementError("1.02.3", "UI").isEmpty());
+        QVERIFY(!replacementError("female", "CS").isEmpty());
+        QVERIFY(!replacementError(QString(65, 'A'), "LO").isEmpty());
+        QVERIFY(!replacementError("1", "OW").isEmpty());
+        QVERIFY(replacementError("", "DA").isEmpty());  // Emptying always fits.
+
+        QTemporaryDir dir;
+        writeText(dir.filePath("date.json"), R"json({"format": "anon-profile", "tags": {"(0008,0020)": {"action": "replace", "value": "yesterday"}}})json");
+        Profile loaded;
+        QString error;
+        QVERIFY(!Profile::load(dir.filePath("date.json"), &loaded, &error));
+        QVERIFY2(error.contains("(0008,0020)"), qPrintable(error));
+    }
+
     void backendPreviewsUndoesAndRuns()
     {
         QTemporaryDir dir;
@@ -535,6 +559,8 @@ private slots:
         QCOMPARE(backend.riskCount(), 1);
         QVERIFY(backend.unexported());
         QVERIFY(backend.changeCount() > 5);
+        QCOMPARE(backend.fileChanges().size(), 2);
+        QCOMPARE(backend.fileChanges()[0].toInt(), backend.changeCount());
 
         int nameRow = -1;
         for (int i = 0; i < backend.rows().size(); ++i)
@@ -558,7 +584,7 @@ private slots:
         QCOMPARE(QDir(dir.filePath("out")).entryList(QDir::Files).size(), 2);
         QVERIFY(QFileInfo::exists(dir.filePath("audit.json")));
         QVERIFY(!backend.unexported());
-        QVERIFY(backend.statusIsError());  // The ultrasound file is flagged.
+        QVERIFY(!backend.statusNote().isEmpty());  // The ultrasound file is flagged.
 
         backend.setRemapUids(false);
         QVERIFY(backend.unexported());

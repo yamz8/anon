@@ -58,7 +58,8 @@ Item {
         }
         Label {
             Layout.preferredWidth: Math.max(150, root.width * 0.24)
-            Layout.leftMargin: root.header ? 0 : (root.row.depth || 0) * 14
+            // Indent inside the column, so the columns after it stay aligned.
+            leftPadding: root.header ? 0 : (root.row.depth || 0) * 14
             text: root.header ? qsTr("Name") : (root.row.depth > 0 ? "› " : "") + root.row.name
             elide: Text.ElideRight
             color: root.header ? "#8b8b94" : "#e6e6ea"
@@ -70,7 +71,8 @@ Item {
             textFormat: Text.PlainText
             elide: Text.ElideRight
             font.strikeout: root.removed
-            color: root.header ? "#8b8b94" : root.row.changed ? "#a8a8b0" : "#e6e6ea"
+            // The new value is what gets shared, so it is the bright one.
+            color: "#8b8b94"
         }
         Label {
             Layout.preferredWidth: 84
@@ -89,7 +91,7 @@ Item {
             textFormat: Text.PlainText
             elide: Text.ElideRight
             font.italic: !root.header && root.row.changed && root.row.value === ""
-            color: root.header ? "#8b8b94" : root.row.changed ? win.actionColor(root.row.action) : "#8b8b94"
+            color: root.header ? "#8b8b94" : root.row.changed ? win.actionColor(root.row.action) : "#e6e6ea"
         }
     }
 }
