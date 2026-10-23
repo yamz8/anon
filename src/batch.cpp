@@ -137,6 +137,8 @@ RunResult anonymizeTree(const QString &input, const QString &outputDirectory, co
 
         QList<Row> rows;
         const File anonymized = anonymizer.apply(source, profile, &rows);
+        // The output shares the pixel data; letting the source go keeps one copy.
+        source = File();
         for (const auto &row : rows)
             file.changes += row.changed;
 
@@ -154,10 +156,12 @@ RunResult anonymizeTree(const QString &input, const QString &outputDirectory, co
             file.error = tr("Refused to write over the original %1.").arg(target);
             ++result.failed;
             result.files << file;
+            if (progress)
+                progress(i + 1, int(inputs.size()));
             continue;
         }
         QSaveFile save(target);
-        if (!save.open(QIODevice::WriteOnly) || save.write(serialize(anonymized)) < 0 || !save.commit()) {
+        if (!save.open(QIODevice::WriteOnly) || !write(anonymized, &save) || !save.commit()) {
             file.error = tr("Could not write %1: %2").arg(target, save.errorString());
             ++result.failed;
         } else {

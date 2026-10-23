@@ -23,7 +23,8 @@ QVariantMap rowMap(const Row &row) {
             {"phi", row.phi},
             {"changed", row.changed},
             {"removed", row.removed},
-            {"added", row.added}};
+            {"added", row.added},
+            {"locked", row.locked}};
 }
 
 }
@@ -58,14 +59,6 @@ void Backend::setCurrentFile(int index) {
         return;
     m_current = index;
     refresh();
-}
-
-QVariantList Backend::diffRows() const {
-    QVariantList list;
-    for (const auto &row : m_rows)
-        if (row.toMap().value("changed").toBool())
-            list << row;
-    return list;
 }
 
 QString Backend::fileError() const {
@@ -165,12 +158,15 @@ void Backend::finishLoad() {
 
 void Backend::refresh() {
     m_rows.clear();
+    m_diffRows.clear();
     m_changeCount = 0;
     if (m_current >= 0 && m_files[m_current].error.isEmpty()) {
         for (const auto &row : m_anonymizer.preview(m_files[m_current].header, m_profile)) {
             QVariantMap map = rowMap(row);
             map.insert("index", m_rows.size());
             m_rows << map;
+            if (row.changed)
+                m_diffRows << map;
             m_changeCount += row.changed;
         }
     }
@@ -194,7 +190,7 @@ void Backend::setAction(int row, const QString &action) {
     const QVariantMap map = m_rows[row].toMap();
     Tag tag;
     Action chosen;
-    if (map.value("added").toBool() || !parseTag(map.value("tag").toString(), &tag) || !actionFromKey(action, &chosen))
+    if (map.value("locked").toBool() || !parseTag(map.value("tag").toString(), &tag) || !actionFromKey(action, &chosen))
         return;
     Profile next = m_profile;
     next.actions.insert(tag, chosen);
@@ -206,15 +202,13 @@ void Backend::setReplacement(int row, const QString &value) {
         return;
     const QVariantMap map = m_rows[row].toMap();
     Tag tag;
-    if (map.value("added").toBool() || !parseTag(map.value("tag").toString(), &tag))
+    if (map.value("locked").toBool() || !parseTag(map.value("tag").toString(), &tag))
         return;
-    // DICOM's default character repertoire is ASCII; anything else would
-    // need the file's character set changed too.
-    for (QChar c : value)
-        if (c.unicode() < 0x20 || c.unicode() > 0x7E) {
-            setStatus(tr("Replacement values must be plain ASCII text."), true);
-            return;
-        }
+    const QString problem = replacementError(value);
+    if (!problem.isEmpty()) {
+        setStatus(problem, true);
+        return;
+    }
     Profile next = m_profile;
     next.actions.insert(tag, Action::Replace);
     next.values.insert(tag, value);

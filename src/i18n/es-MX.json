@@ -166,5 +166,10 @@
   "Save Profile": "Guardar perfil",
   "The desktop portal's file chooser is not available.": "El selector de archivos del portal de escritorio no está disponible.",
   "Could not listen for the file chooser's answer.": "No se pudo esperar la respuesta del selector de archivos.",
-  "The file chooser failed: %1": "El selector de archivos falló: %1"
+  "The file chooser failed: %1": "El selector de archivos falló: %1",
+  "The value for %1: %2": "El valor de %1: %2",
+  "Replacement values can't contain a backslash.": "Los valores de reemplazo no pueden contener una barra invertida.",
+  "Unlisted date or name: remove": "Fecha o nombre fuera de la lista: eliminar",
+  "Can't confirm this UID was remapped: the file has no de-identification record": "No se puede confirmar que el UID se reasignó: el archivo no registra ninguna desidentificación",
+  "Sequence %1 ends before its stated length.": "La secuencia %1 termina antes de su longitud indicada."
 }

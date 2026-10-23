@@ -54,7 +54,8 @@ endian first (for example with `gdcmconv --raw` or `dcmconv +te`).
   dates by one random offset per patient (intervals survive).
 - `remapUids`: give study, series, and instance UIDs consistent new 2.25 UIDs.
 - `tags` actions: `keep`, `remove`, `replace` (with `value`, or empty), `hash`
-  (a consistent `ANON…` pseudonym, or a new UID for UI tags).
+  (a consistent `ANON…` pseudonym, or a new UID for UI tags). A `value` must be
+  plain ASCII without backslashes, or the profile is refused.
 
 Every command takes `--json`, exits 0 on success and 1 on failure, and writes
 errors to stderr. `anon <command> --help` lists a command's options.

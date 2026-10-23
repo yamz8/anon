@@ -35,6 +35,13 @@ constexpr Tag PixelData = makeTag(0x7FE0, 0x0010);
 
 QString tr(const char *text) { return QCoreApplication::translate("anon", text); }
 
+// The tags anon writes to record what it did. They are always anon's own,
+// whatever a profile says about them.
+bool isRecordTag(Tag tag) {
+    return tag == PatientIdentityRemoved || tag == DeidentificationMethod ||
+           tag == DeidentificationMethodCodeSequence || tag == LongitudinalTemporalInformationModified;
+}
+
 bool isDateVr(const QByteArray &vr) { return vr == "DA" || vr == "DT" || vr == "TM"; }
 
 // Free-text VRs a pseudonym fits in. Dates, numbers, and binary values have
@@ -176,8 +183,15 @@ bool Profile::fromJson(const QJsonObject &object, Profile *profile, QString *err
             }
             loaded.actions.insert(tag, action);
         }
-        if (entry.contains("value"))
-            loaded.values.insert(tag, entry.value("value").toString());
+        if (entry.contains("value")) {
+            const QString value = entry.value("value").toString();
+            const QString problem = replacementError(value);
+            if (!problem.isEmpty()) {
+                *error = tr("The value for %1: %2").arg(it.key(), problem);
+                return false;
+            }
+            loaded.values.insert(tag, value);
+        }
     }
     *profile = loaded;
     return true;
@@ -230,6 +244,19 @@ QString shiftDates(const QString &value, const QByteArray &vr, int days) {
         shifted << date.addDays(days).toString(QStringLiteral("yyyyMMdd")) + (vr == "DT" ? trimmed.mid(8) : QString());
     }
     return shifted.join('\\');
+}
+
+QString replacementError(const QString &value) {
+    // DICOM's default character repertoire is ASCII; anything else would need
+    // the file's character set changed too. A backslash would split the value
+    // into several.
+    for (QChar c : value) {
+        if (c == QLatin1Char('\\'))
+            return tr("Replacement values can't contain a backslash.");
+        if (c.unicode() < 0x20 || c.unicode() > 0x7E)
+            return tr("Replacement values must be plain ASCII text.");
+    }
+    return {};
 }
 
 QString burnedInRisk(const File &file) {
@@ -297,10 +324,14 @@ Anonymizer::Decision Anonymizer::decide(const Element &element, const Profile &p
     const Tag tag = element.tag;
     const quint16 group = groupOf(tag), number = elementOf(tag);
     const auto *entry = dictionary::lookup(tag);
-    const char code = entry ? entry->basic : 0;
     const bool privateTag = group & 1;
     const bool overlay = (group & 0xFF00) == 0x6000 && (number == 0x3000 || number == 0x4000);
-    const bool userChoice = profile.actions.contains(tag);
+    // The profile's list can't name every attribute a device writes. Any
+    // other date or person name is removed rather than passed through.
+    const bool unlisted = !(entry && entry->basic) && !privateTag && !overlay &&
+                          (element.vr == "DA" || element.vr == "DT" || element.vr == "PN");
+    const char code = unlisted ? 'X' : entry ? entry->basic : 0;
+    const bool userChoice = profile.actions.contains(tag) && !isRecordTag(tag);
     decision.phi = privateTag || overlay || (code && code != 'K');
 
     if (userChoice) {
@@ -314,7 +345,10 @@ Anonymizer::Decision Anonymizer::decide(const Element &element, const Profile &p
         decision.reason = tr("Overlays can hold text");
     } else {
         switch (code) {
-        case 'X': decision.action = Action::Remove; decision.reason = tr("Profile: remove"); break;
+        case 'X':
+            decision.action = Action::Remove;
+            decision.reason = unlisted ? tr("Unlisted date or name: remove") : tr("Profile: remove");
+            break;
         case 'Z': decision.action = Action::Replace; decision.reason = tr("Profile: empty"); break;
         case 'D': decision.action = Action::Replace; decision.reason = tr("Profile: dummy value"); break;
         case 'U':
@@ -426,8 +460,19 @@ File Anonymizer::transform(const File &file, const Profile &profile, QList<Row> 
         m_offsets.insert(pseudonym(patientKey(file.dataset)), offset);
 
     // The file meta names the instance too, and must agree with the dataset.
-    if (const Element *sop = find(out.dataset, SOPInstanceUID))
-        putString(out.meta, makeTag(0x0002, 0x0003), "UI", stringValue(*sop));
+    // Without an instance UID in the output there is nothing to agree with,
+    // so the original in the meta is replaced instead of left behind.
+    const Tag MediaStorageSOPInstanceUID = makeTag(0x0002, 0x0003);
+    if (const Element *sop = find(out.dataset, SOPInstanceUID)) {
+        putString(out.meta, MediaStorageSOPInstanceUID, "UI", stringValue(*sop));
+    } else if (profile.remapUids || find(file.dataset, SOPInstanceUID)) {
+        const QString original = string(out.meta, MediaStorageSOPInstanceUID);
+        if (!original.isEmpty()) {
+            if (record)
+                m_uids.insert(original, uid(original));
+            putString(out.meta, MediaStorageSOPInstanceUID, "UI", uid(original));
+        }
+    }
     for (Tag tag : {makeTag(0x0002, 0x0016), makeTag(0x0002, 0x0100), makeTag(0x0002, 0x0102)})
         remove(out.meta, tag);
 
@@ -439,14 +484,21 @@ File Anonymizer::transform(const File &file, const Profile &profile, QList<Row> 
         put(out.dataset, element);
         if (!rows)
             return;
-        for (auto &row : *rows)
-            if (row.depth == 0 && row.tag == element.tag) {
-                row.value = displayValue(element);
-                row.changed = row.value != row.original;
-                row.action = Action::Replace;
-                row.reason = tr("Records the de-identification");
-                return;
-            }
+        for (int i = 0; i < rows->size(); ++i) {
+            Row &row = (*rows)[i];
+            if (row.depth != 0 || row.tag != element.tag)
+                continue;
+            row.value = displayValue(element);
+            row.changed = row.value != row.original;
+            row.removed = false;
+            row.locked = true;
+            row.action = Action::Replace;
+            row.reason = tr("Records the de-identification");
+            // The old items it held are gone from the output.
+            while (i + 1 < rows->size() && (*rows)[i + 1].depth > 0)
+                rows->removeAt(i + 1);
+            return;
+        }
         Row row;
         row.tag = element.tag;
         row.vr = QString::fromLatin1(element.vr);
@@ -455,7 +507,7 @@ File Anonymizer::transform(const File &file, const Profile &profile, QList<Row> 
         row.value = displayValue(element);
         row.action = Action::Replace;
         row.reason = tr("Records the de-identification");
-        row.changed = row.added = true;
+        row.changed = row.added = row.locked = true;
         rows->append(row);
     };
 
@@ -508,7 +560,7 @@ File Anonymizer::apply(const File &file, const Profile &profile, QList<Row> *row
     return transform(file, profile, rows, true);
 }
 
-void Anonymizer::checkDataset(const Dataset &dataset, const Profile &profile, bool datesModified,
+void Anonymizer::checkDataset(const Dataset &dataset, const Profile &profile, bool datesModified, bool recorded,
                               QList<Finding> *findings) const {
     static const QRegularExpression pseudonymPattern(QStringLiteral("^ANON[0-9A-F]{12}$"));
     for (const auto &element : dataset) {
@@ -519,7 +571,7 @@ void Anonymizer::checkDataset(const Dataset &dataset, const Profile &profile, bo
         if (element.vr == "SQ") {
             if (decision.action == Action::Keep) {
                 for (const auto &item : element.items)
-                    checkDataset(item, profile, datesModified, findings);
+                    checkDataset(item, profile, datesModified, recorded, findings);
             } else if (!element.items.isEmpty()) {
                 report(decision.action == Action::Remove ? tr("Present; the profile removes it")
                                                          : tr("Still has items; the profile empties it"));
@@ -545,9 +597,14 @@ void Anonymizer::checkDataset(const Dataset &dataset, const Profile &profile, bo
             break;
         case Action::Hash:
             if (element.vr == "UI") {
+                // Devices issue 2.25 UIDs too, so the root alone proves
+                // nothing in a file that doesn't record a de-identification.
                 for (const QString &part : value.split('\\'))
                     if (!part.trimmed().startsWith(QLatin1String("2.25."))) {
                         report(tr("UID has not been remapped"));
+                        break;
+                    } else if (!recorded) {
+                        report(tr("Can't confirm this UID was remapped: the file has no de-identification record"));
                         break;
                     }
             } else if (!pseudonymPattern.match(value).hasMatch()) {
@@ -562,7 +619,8 @@ QList<Finding> Anonymizer::check(const File &file, const Profile &profile) const
     QList<Finding> findings;
     const bool datesModified = string(file.dataset, LongitudinalTemporalInformationModified).toUpper() ==
                                QLatin1String("MODIFIED");
-    checkDataset(file.dataset, profile, datesModified, &findings);
+    const bool recorded = find(file.dataset, PatientIdentityRemoved) && find(file.dataset, DeidentificationMethod);
+    checkDataset(file.dataset, profile, datesModified, recorded, &findings);
     const QString risk = burnedInRisk(file);
     if (!risk.isEmpty())
         findings.append({PixelData, dictionary::nameFor(PixelData), risk});

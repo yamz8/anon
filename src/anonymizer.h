@@ -47,6 +47,8 @@ struct Row {
     bool changed = false;
     bool removed = false;
     bool added = false;
+    // anon writes this tag itself to record the de-identification.
+    bool locked = false;
 };
 
 struct Finding {
@@ -91,7 +93,7 @@ private:
     Decision decide(const dicom::Element &element, const Profile &profile, int offset) const;
     void process(dicom::Dataset &dataset, const Profile &profile, int offset, int depth, QList<Row> *rows,
                  bool record);
-    void checkDataset(const dicom::Dataset &dataset, const Profile &profile, bool datesModified,
+    void checkDataset(const dicom::Dataset &dataset, const Profile &profile, bool datesModified, bool recorded,
                       QList<Finding> *findings) const;
     dicom::File transform(const dicom::File &file, const Profile &profile, QList<Row> *rows, bool record);
     QByteArray digest(const QByteArray &purpose, const QString &value) const;
@@ -105,3 +107,5 @@ private:
 // suggests it. When this is set anon never calls the file clean.
 QString burnedInRisk(const dicom::File &file);
 QString shiftDates(const QString &value, const QByteArray &vr, int days);
+// Why a replacement value can't be written, or an empty string if it can.
+QString replacementError(const QString &value);

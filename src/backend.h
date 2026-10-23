@@ -52,7 +52,7 @@ public:
     int currentFile() const { return m_current; }
     void setCurrentFile(int index);
     QVariantList rows() const { return m_rows; }
-    QVariantList diffRows() const;
+    QVariantList diffRows() const { return m_diffRows; }
     int changeCount() const { return m_changeCount; }
     QString fileError() const;
     QString burnedIn() const;
@@ -124,6 +124,7 @@ private:
     Profile m_profile;
     QList<Profile> m_undo, m_redo;
     QVariantList m_rows;
+    QVariantList m_diffRows;
     int m_changeCount = 0;
     bool m_busy = false;
     double m_progress = 0;

@@ -2,6 +2,7 @@
 
 #include "dictionary.h"
 
+#include <QBuffer>
 #include <QCoreApplication>
 #include <QFile>
 #include <QRegularExpression>
@@ -158,8 +159,11 @@ public:
                 return fail(tr("Sequence %1 ends without its delimiter.").arg(tagString(sequence.tag)));
             const Tag tag = readTag();
             const quint32 length = readU32();
-            if (tag == SequenceDelimiter)
-                return end < 0 || pos == end;
+            if (tag == SequenceDelimiter) {
+                if (end < 0 || pos == end)
+                    return true;
+                return fail(tr("Sequence %1 ends before its stated length.").arg(tagString(sequence.tag)));
+            }
             if (tag != Item)
                 return fail(tr("Sequence %1 holds something other than items.").arg(tagString(sequence.tag)));
             Dataset item;
@@ -209,6 +213,32 @@ private:
     bool m_headerOnly;
 };
 
+// The VR and length that precede a non-sequence element's value, with the
+// value padded to an even length as the standard requires.
+QByteArray valueHeader(const Element &element, bool implicit, QByteArray *value) {
+    Q_ASSERT(element.skipped < 0);
+    QByteArray out;
+    QByteArray vr = validVr(element.vr) ? element.vr : QByteArray("UN");
+    *value = element.value;
+    if (value->size() % 2)
+        value->append(isStringVr(vr) && vr != "UI" ? ' ' : '\0');
+    if (implicit) {
+        appendU32(out, quint32(value->size()));
+    } else {
+        // A short-length VR can't hold more than 64 KiB; UN can hold anything.
+        if (!hasLongLength(vr) && value->size() > 0xFFFF)
+            vr = "UN";
+        out.append(vr);
+        if (hasLongLength(vr)) {
+            appendU16(out, 0);
+            appendU32(out, quint32(value->size()));
+        } else {
+            appendU16(out, quint16(value->size()));
+        }
+    }
+    return out;
+}
+
 void writeElement(QByteArray &out, const Element &element, bool implicit) {
     appendTag(out, element.tag);
     if (element.vr == "SQ") {
@@ -232,25 +262,8 @@ void writeElement(QByteArray &out, const Element &element, bool implicit) {
         return;
     }
 
-    Q_ASSERT(element.skipped < 0);
-    QByteArray vr = validVr(element.vr) ? element.vr : QByteArray("UN");
-    QByteArray value = element.value;
-    if (value.size() % 2)
-        value.append(isStringVr(vr) && vr != "UI" ? ' ' : '\0');
-    if (implicit) {
-        appendU32(out, quint32(value.size()));
-    } else {
-        // A short-length VR can't hold more than 64 KiB; UN can hold anything.
-        if (!hasLongLength(vr) && value.size() > 0xFFFF)
-            vr = "UN";
-        out.append(vr);
-        if (hasLongLength(vr)) {
-            appendU16(out, 0);
-            appendU32(out, quint32(value.size()));
-        } else {
-            appendU16(out, quint16(value.size()));
-        }
-    }
+    QByteArray value;
+    out.append(valueHeader(element, implicit, &value));
     out.append(value);
 }
 
@@ -337,20 +350,44 @@ bool read(const QString &path, File *file, QString *error, bool headerOnly) {
     return parse(source.readAll(), file, error, headerOnly);
 }
 
-QByteArray serialize(const File &file) {
+bool write(const File &file, QIODevice *device) {
     QByteArray meta;
     for (const auto &element : file.meta)
         if (element.tag != makeTag(0x0002, 0x0000))
             writeElement(meta, element, false);
 
-    QByteArray out(128, '\0');
-    out.append("DICM");
+    QByteArray head(128, '\0');
+    head.append("DICM");
     Element groupLength{makeTag(0x0002, 0x0000), "UL", {}, {}, -1};
     appendU32(groupLength.value, quint32(meta.size()));
-    writeElement(out, groupLength, false);
-    out.append(meta);
-    for (const auto &element : file.dataset)
-        writeElement(out, element, file.implicitVr());
+    writeElement(head, groupLength, false);
+    head.append(meta);
+    if (device->write(head) != head.size())
+        return false;
+    // Each top-level element goes out on its own, and a value straight from
+    // the dataset, so a large pixel data element is never copied again.
+    for (const auto &element : file.dataset) {
+        QByteArray bytes;
+        if (element.vr == "SQ") {
+            writeElement(bytes, element, file.implicitVr());
+            if (device->write(bytes) != bytes.size())
+                return false;
+            continue;
+        }
+        QByteArray value;
+        appendTag(bytes, element.tag);
+        bytes.append(valueHeader(element, file.implicitVr(), &value));
+        if (device->write(bytes) != bytes.size() || device->write(value) != value.size())
+            return false;
+    }
+    return true;
+}
+
+QByteArray serialize(const File &file) {
+    QByteArray out;
+    QBuffer buffer(&out);
+    buffer.open(QIODevice::WriteOnly);
+    write(file, &buffer);
     return out;
 }
 

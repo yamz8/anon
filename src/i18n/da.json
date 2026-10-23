@@ -166,5 +166,10 @@
   "Save Profile": "Gem profil",
   "The desktop portal's file chooser is not available.": "Skrivebordsportalens filvælger er ikke tilgængelig.",
   "Could not listen for the file chooser's answer.": "Kunne ikke lytte efter filvælgerens svar.",
-  "The file chooser failed: %1": "Filvælgeren fejlede: %1"
+  "The file chooser failed: %1": "Filvælgeren fejlede: %1",
+  "The value for %1: %2": "Værdien for %1: %2",
+  "Replacement values can't contain a backslash.": "Erstatningsværdier må ikke indeholde en omvendt skråstreg.",
+  "Unlisted date or name: remove": "Dato eller navn uden for listen: fjern",
+  "Can't confirm this UID was remapped: the file has no de-identification record": "Kan ikke bekræfte, at UID'et har fået ny værdi: filen har ingen registrering af afidentificering",
+  "Sequence %1 ends before its stated length.": "Sekvensen %1 slutter før sin angivne længde."
 }

@@ -59,11 +59,11 @@ ApplicationWindow {
         list.positionViewAtIndex(next, ListView.Contain)
     }
     function setAction(action) {
-        if (current && !current.added)
+        if (current && !current.locked)
             backend.setAction(currentRow, action)
     }
     function editCurrent() {
-        if (!current || current.added)
+        if (!current || current.locked)
             return
         editField.text = current.action === "replace" ? current.value : ""
         editDialog.open()

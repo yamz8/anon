@@ -233,6 +233,89 @@ private slots:
         QCOMPARE(find(out.dataset, PixelData)->value, QByteArray::fromHex("0100020003000400"));
     }
 
+    void namesMalformedSequences()
+    {
+        // A defined-length sequence that hits a sequence delimiter early.
+        QByteArray bytes = serialize(synthetic(Spec{}));
+        QByteArray length(4, '\0');
+        qToLittleEndian(quint32(16), length.data());
+        bytes += u16(0x0040) + u16(0x0275) + "SQ" + u16(0) + length;
+        bytes += u16(0xFFFE) + u16(0xE0DD) + QByteArray(4, '\0') + QByteArray(8, '\0');
+        File parsed;
+        QString error;
+        QVERIFY(!parse(bytes, &parsed, &error));
+        QVERIFY2(error.contains("(0040,0275)"), qPrintable(error));
+    }
+
+    void removesUnlistedDatesAndNames()
+    {
+        File file = synthetic(Spec{.modality = "MR"});
+        putString(file.dataset, makeTag(0x0018, 0x1012), "DA", "20240315");
+        putString(file.dataset, makeTag(0x0032, 0x1040), "DA", "20240315");
+        putString(file.dataset, makeTag(0x0040, 0xA160), "UT", "Seen by Dr Example");
+        // Attributes no table of anon's names, but whose VR gives them away.
+        putString(file.dataset, makeTag(0x0018, 0x9998), "PN", "SOMEONE^ELSE");
+        putString(file.dataset, makeTag(0x0018, 0x9999), "DT", "20240315101500");
+
+        Anonymizer anonymizer;
+        QList<Tag> found;
+        for (const auto &finding : anonymizer.check(file, Profile()))
+            found << finding.tag;
+        const File out = anonymizer.apply(file, Profile());
+        for (Tag tag : {makeTag(0x0018, 0x1012), makeTag(0x0032, 0x1040), makeTag(0x0040, 0xA160),
+                        makeTag(0x0018, 0x9998), makeTag(0x0018, 0x9999)}) {
+            QVERIFY2(found.contains(tag), qPrintable(tagString(tag)));
+            QVERIFY2(!find(out.dataset, tag), qPrintable(tagString(tag)));
+        }
+
+        Profile shift;
+        shift.dates = DateMode::Shift;
+        const File shifted = anonymizer.apply(file, shift);
+        QCOMPARE(string(shifted.dataset, makeTag(0x0018, 0x1012)),
+                 shiftDates("20240315", "DA", anonymizer.dateOffset(file.dataset)));
+    }
+
+    void replacesTheMetaUidWithoutAnInstanceUid()
+    {
+        const Spec spec;
+        Profile profile;
+        profile.actions.insert(SOPInstanceUID, Action::Remove);
+        Anonymizer anonymizer;
+        const File out = anonymizer.apply(synthetic(spec), profile);
+        QVERIFY(!find(out.dataset, SOPInstanceUID));
+        const QString meta = string(out.meta, MediaStorageSOPInstanceUID);
+        QVERIFY(meta.startsWith("2.25."));
+        QCOMPARE(meta, anonymizer.uid(spec.sop));
+        QCOMPARE(anonymizer.uidMap().value(spec.sop).toString(), meta);
+        QVERIFY(!serialize(out).contains(spec.sop.toLatin1()));
+    }
+
+    void keepsItsOwnRecordTags()
+    {
+        File file = synthetic(Spec{});
+        Dataset item;
+        putString(item, makeTag(0x0008, 0x0100), "SH", "OLDCODE");
+        put(file.dataset, Element{makeTag(0x0012, 0x0064), "SQ", {}, {item}, -1});
+        putString(file.dataset, makeTag(0x0012, 0x0063), "LO", "Old method");
+        Profile profile;
+        profile.actions.insert(makeTag(0x0012, 0x0063), Action::Remove);
+        profile.actions.insert(makeTag(0x0012, 0x0064), Action::Remove);
+
+        Anonymizer anonymizer;
+        QList<Row> rows;
+        const File out = anonymizer.apply(file, profile, &rows);
+        QVERIFY(string(out.dataset, makeTag(0x0012, 0x0063)).contains("Basic Application"));
+        for (int i = 0; i < rows.size(); ++i) {
+            if (rows[i].tag != makeTag(0x0012, 0x0063) && rows[i].tag != makeTag(0x0012, 0x0064))
+                continue;
+            QVERIFY(rows[i].locked);
+            QVERIFY(!rows[i].removed);
+            QVERIFY(i + 1 == rows.size() || rows[i + 1].depth == 0);
+        }
+        for (const auto &row : rows)
+            QVERIFY(row.original != "OLDCODE");
+    }
+
     void userChoicesOverrideTheProfile()
     {
         Profile profile;
@@ -393,6 +476,12 @@ private slots:
         QVERIFY(found.contains(PrivateValue));
         QVERIFY(found.contains(StudyInstanceUID));
 
+        // Devices issue 2.25 UIDs as well; the root alone isn't proof.
+        found.clear();
+        for (const auto &finding : anonymizer.check(synthetic(Spec{.study = "2.25.123456789"}), Profile()))
+            found << finding.tag;
+        QVERIFY(found.contains(StudyInstanceUID));
+
         for (DateMode mode : {DateMode::Clean, DateMode::Shift}) {
             Profile profile;
             profile.dates = mode;
@@ -424,6 +513,13 @@ private slots:
         writeText(dir.filePath("bad.json"), R"json({"format": "anon-profile", "tags": {"(0010,0010)": {"action": "shred"}}})json");
         QVERIFY(!Profile::load(dir.filePath("bad.json"), &loaded, &error));
         QVERIFY(error.contains("shred"));
+
+        writeText(dir.filePath("latin.json"), R"json({"format": "anon-profile", "tags": {"(0010,0010)": {"action": "replace", "value": "M\u00fcller"}}})json");
+        QVERIFY(!Profile::load(dir.filePath("latin.json"), &loaded, &error));
+        QVERIFY2(error.contains("(0010,0010)"), qPrintable(error));
+        writeText(dir.filePath("split.json"), R"json({"format": "anon-profile", "tags": {"(0010,0010)": {"value": "A\\B"}}})json");
+        QVERIFY(!Profile::load(dir.filePath("split.json"), &loaded, &error));
+        QVERIFY2(error.contains("backslash"), qPrintable(error));
     }
 
     void backendPreviewsUndoesAndRuns()

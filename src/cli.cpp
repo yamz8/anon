@@ -30,7 +30,6 @@ int fail(const QString &message) {
 struct Command {
     QCommandLineParser parser;
     Command(const QString &name, const QString &description) {
-        parser.setApplicationDescription(description);
         parser.addHelpOption();
         // The command word stands where the program name usually is, so the
         // parser treats it as such and positional arguments start after it.

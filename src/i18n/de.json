@@ -166,5 +166,10 @@
   "Save Profile": "Profil speichern",
   "The desktop portal's file chooser is not available.": "Die Dateiauswahl des Desktop-Portals ist nicht verfügbar.",
   "Could not listen for the file chooser's answer.": "Auf die Antwort der Dateiauswahl konnte nicht gewartet werden.",
-  "The file chooser failed: %1": "Die Dateiauswahl ist fehlgeschlagen: %1"
+  "The file chooser failed: %1": "Die Dateiauswahl ist fehlgeschlagen: %1",
+  "The value for %1: %2": "Der Wert für %1: %2",
+  "Replacement values can't contain a backslash.": "Ersatzwerte dürfen keinen Backslash enthalten.",
+  "Unlisted date or name: remove": "Nicht gelistetes Datum oder Name: entfernen",
+  "Can't confirm this UID was remapped: the file has no de-identification record": "Nicht bestätigt, dass die UID neu vergeben wurde: Die Datei vermerkt keine De-Identifizierung",
+  "Sequence %1 ends before its stated length.": "Sequenz %1 endet vor ihrer angegebenen Länge."
 }

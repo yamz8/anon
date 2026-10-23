@@ -27,7 +27,8 @@ separate folder and never touches the originals.
 - Follows PS3.15 by default: names and IDs emptied, identifying attributes
   removed, private tags removed, UIDs replaced, and the de-identification
   recorded in the file (`PatientIdentityRemoved`, `DeidentificationMethod`,
-  and its code sequence).
+  and its code sequence). Any date or person name the profile's list doesn't
+  name is removed too.
 - Dates can follow the profile (removed or emptied), be kept, or be shifted by
   one random offset per patient, so intervals between studies survive but the
   real dates don't.
@@ -102,7 +103,9 @@ anon open [path]
 - `anon check` lists the tags that still hold PHI under the profile (tag,
   name, and reason, never the values) and exits 1 if it finds any, or if a file
   may have burned-in text. It recognizes anon's own output: `2.25.` UIDs,
-  `ANON…` pseudonyms, emptied values, and dates marked as shifted.
+  `ANON…` pseudonyms, emptied values, and dates marked as shifted. Devices
+  issue `2.25.` UIDs too, so those only pass in a file that records its
+  de-identification.
 - `anon run` anonymizes into the output folder. Without `--audit`, the UID
   mapping is not saved.
 - `anon skill install` installs a short skill so coding agents know how to use
@@ -126,7 +129,8 @@ anon open [path]
 
 `dates` is `clean`, `keep`, or `shift`. Tag actions are `keep`, `remove`,
 `replace` (with an optional `value`), and `hash`. Replacement values must be
-plain ASCII.
+plain ASCII without backslashes; a profile with any other value is refused.
+The tags anon writes to record the de-identification can't be changed.
 
 ## Languages
 

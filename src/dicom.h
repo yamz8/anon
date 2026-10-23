@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QByteArray>
+#include <QIODevice>
 #include <QList>
 #include <QString>
 
@@ -42,6 +43,7 @@ struct File {
 bool parse(const QByteArray &bytes, File *file, QString *error, bool headerOnly = false);
 bool read(const QString &path, File *file, QString *error, bool headerOnly = false);
 QByteArray serialize(const File &file);
+bool write(const File &file, QIODevice *device);
 bool looksLikeDicom(const QString &path);
 QString transferSyntaxName(const QString &uid);
 
