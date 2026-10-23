@@ -1,0 +1,14 @@
+{
+  "%n tags will change": { "one": "%n tag will change", "other": "%n tags will change" },
+  "Opened %n DICOM files.": { "one": "Opened %n DICOM file.", "other": "Opened %n DICOM files." },
+  "%n other files skipped.": { "one": "%n other file skipped.", "other": "%n other files skipped." },
+  "%n files can't be read; see their errors.": { "one": "%n file can't be read; see its error.", "other": "%n files can't be read; see their errors." },
+  "Wrote %n anonymized files.": { "one": "Wrote %n anonymized file.", "other": "Wrote %n anonymized files." },
+  "%n files failed.": { "one": "%n file failed.", "other": "%n files failed." },
+  "%n files may show patient details in their pixels; check them before sharing.": { "one": "%n file may show patient details in its pixels; check it before sharing.", "other": "%n files may show patient details in their pixels; check them before sharing." },
+  "No PHI found in the tags of %n files. Pixel data is only checked for known risks; verify the output yourself before sharing it.": { "one": "No PHI found in the tags of %n file. Pixel data is only checked for known risks; verify the output yourself before sharing it.", "other": "No PHI found in the tags of %n files. Pixel data is only checked for known risks; verify the output yourself before sharing it." },
+  "%n findings.": { "one": "%n finding.", "other": "%n findings." },
+  "Wrote %n anonymized files to %1.": { "one": "Wrote %n anonymized file to %1.", "other": "Wrote %n anonymized files to %1." },
+  "%n items": { "one": "%n item", "other": "%n items" },
+  "%n bytes": { "one": "%n byte", "other": "%n bytes" }
+}

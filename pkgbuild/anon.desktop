@@ -1,0 +1,17 @@
+[Desktop Entry]
+Type=Application
+Name=Anon
+Name[da]=Anon
+Name[de]=Anon
+Name[es_MX]=Anon
+Comment=Remove patient details from DICOM files before sharing them
+Comment[da]=Fjern patientoplysninger fra DICOM-filer, før du deler dem
+Comment[de]=Patientendaten aus DICOM-Dateien entfernen, bevor Sie sie teilen
+Comment[es_MX]=Elimina los datos del paciente de archivos DICOM antes de compartirlos
+Keywords=DICOM;anonymize;de-identify;PHI;medical;
+Exec=anon open %f
+Icon=anon
+Terminal=false
+Categories=Science;MedicalSoftware;
+MimeType=application/dicom;
+StartupWMClass=anon
