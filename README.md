@@ -11,8 +11,9 @@ separate folder and never touches the originals.
 > **anon is not a certified de-identification tool.** It applies the DICOM
 > PS3.15 Basic Application Level Confidentiality Profile to the tags it knows,
 > but it cannot see text burned into the pixels, it does not interpret free text
-> inside structured reports, and its tag list may not cover every private or
-> vendor-specific attribute your data holds. **You must verify the output
+> inside structured reports, it keeps free-text attributes the profile doesn't
+> list (such as Document Title), and it can't know what vendor-specific
+> attributes your data holds. **You must verify the output
 > yourself** before sharing it, and follow your institution's rules for
 > releasing patient data.
 
@@ -24,11 +25,12 @@ separate folder and never touches the originals.
 - Shows a tag table with each tag's name, original value, action (Keep,
   Remove, Replace, or Hash), and new value. PHI tags are marked in red with a
   stripe, and a diff view lists only what changes.
-- Follows PS3.15 by default: names and IDs emptied, identifying attributes
+- Follows PS3.15 by default, with an action for every attribute in the 2026d
+  edition of Table E.1-1: names and IDs emptied, identifying attributes
   removed, private tags removed, UIDs replaced, and the de-identification
   recorded in the file (`PatientIdentityRemoved`, `DeidentificationMethod`,
   and its code sequence). Any date or person name the profile's list doesn't
-  name is removed too.
+  name is removed too, and so are retired curves (group 50xx).
 - Dates can follow the profile (removed or emptied), be kept, or be shifted by
   one random offset per patient, so intervals between studies survive but the
   real dates don't.
@@ -41,7 +43,8 @@ separate folder and never touches the originals.
 - Writes each output file atomically into a separate folder, named by its new
   SOP Instance UID so no original filename (which often holds a name) leaks.
   It refuses an output folder that is, contains, or sits inside the input
-  folder.
+  folder, and one that isn't empty, since each run makes new UIDs and two
+  runs' copies of a study wouldn't match.
 - Writes an audit JSON mapping original UIDs to new ones, with per-patient
   date offsets, to a location you choose outside the output folder. The audit
   re-identifies the data: keep it private.

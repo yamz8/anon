@@ -12,6 +12,7 @@
 #include "backend.h"
 #include "batch.h"
 #include "dicom.h"
+#include "dictionary.h"
 #include "theme.h"
 #include "translator.h"
 
@@ -233,6 +234,37 @@ private slots:
         QCOMPARE(find(out.dataset, PixelData)->value, QByteArray::fromHex("0100020003000400"));
     }
 
+    void coversTheWholeProfile()
+    {
+        // PS3.15 2026d Table E.1-1 lists 653 attributes outside the command
+        // and directory groups; every one needs an action.
+        QVERIFY(dictionary::profileEntries().size() >= 653);
+        QCOMPARE(dictionary::lookup(makeTag(0x3006, 0x0026))->basic, 'Z');  // ROI Name
+        QCOMPARE(dictionary::lookup(makeTag(0x0070, 0x0006))->basic, 'D');  // Unformatted Text Value
+        QCOMPARE(dictionary::lookup(makeTag(0x0042, 0x0011))->basic, 'D');  // Encapsulated Document
+        QCOMPARE(dictionary::lookup(makeTag(0x0008, 0x0055))->basic, 'X');  // Station AE Title
+        QCOMPARE(dictionary::lookup(makeTag(0x0062, 0x0021))->basic, 'U');  // Tracking UID
+        QCOMPARE(dictionary::lookup(makeTag(0x006A, 0x0003))->basic, 'U');  // Annotation Group UID
+    }
+
+    void cleansTheMetaAndCurves()
+    {
+        File file = synthetic(Spec{});
+        putString(file.meta, makeTag(0x0002, 0x0013), "SH", "SCANNER_9");
+        putString(file.meta, makeTag(0x0002, 0x0017), "AE", "SENDER");
+        putString(file.meta, makeTag(0x0002, 0x0018), "AE", "RECEIVER");
+        putString(file.dataset, makeTag(0x5000, 0x2500), "LO", "curve label");
+        putString(file.dataset, makeTag(0x0062, 0x0021), "UI", "1.2.826.0.1.3680043.9.7777.42");
+        Anonymizer anonymizer;
+        const File out = anonymizer.apply(file, Profile());
+        QVERIFY(!find(out.meta, makeTag(0x0002, 0x0017)));
+        QVERIFY(!find(out.meta, makeTag(0x0002, 0x0018)));
+        QVERIFY(string(out.meta, makeTag(0x0002, 0x0012)).startsWith("2.25."));
+        QVERIFY(string(out.meta, makeTag(0x0002, 0x0013)).startsWith("ANON"));
+        QVERIFY(!find(out.dataset, makeTag(0x5000, 0x2500)));
+        QVERIFY(string(out.dataset, makeTag(0x0062, 0x0021)).startsWith("2.25."));
+    }
+
     void namesMalformedSequences()
     {
         // A defined-length sequence that hits a sequence delimiter early.
@@ -273,6 +305,16 @@ private slots:
         const File shifted = anonymizer.apply(file, shift);
         QCOMPARE(string(shifted.dataset, makeTag(0x0018, 0x1012)),
                  shiftDates("20240315", "DA", anonymizer.dateOffset(file.dataset)));
+
+        // Implicit VR files carry no VR, so a name outside the profile's
+        // list is only recognised through the dictionary.
+        File implicit = synthetic(Spec{.transferSyntax = ImplicitLittleEndian});
+        putString(implicit.dataset, makeTag(0x0014, 0x2006), "PN", "SOMEONE^ELSE");
+        File parsed;
+        QString error;
+        QVERIFY2(parse(serialize(implicit), &parsed, &error), qPrintable(error));
+        QCOMPARE(find(parsed.dataset, makeTag(0x0014, 0x2006))->vr, QByteArray("PN"));
+        QVERIFY(!find(anonymizer.apply(parsed, Profile()).dataset, makeTag(0x0014, 0x2006)));
     }
 
     void replacesTheMetaUidWithoutAnInstanceUid()
@@ -442,6 +484,28 @@ private slots:
                                anonymizer).error.isEmpty());
         QCOMPARE(fingerprints(dir.filePath("in")), before);
         QVERIFY(!QFileInfo::exists(dir.filePath("out")));
+
+        // A second run makes new UIDs, so it must not mix into the first's folder.
+        QCOMPARE(anonymizeTree(dir.filePath("in"), dir.filePath("out"), {}, Profile(), anonymizer).written, 1);
+        QVERIFY(!anonymizeTree(dir.filePath("in"), dir.filePath("out"), {}, Profile(), anonymizer).error.isEmpty());
+        QCOMPARE(QDir(dir.filePath("out")).entryList(QDir::Files).size(), 1);
+    }
+
+    void reportsFilesItCannotRead()
+    {
+        QTemporaryDir dir;
+        const QString locked = write(dir.filePath("in/locked.dcm"), synthetic(Spec{}));
+        write(dir.filePath("in/b.dcm"), synthetic(Spec{.sop = "1.2.826.0.1.3680043.9.7777.1.1.2"}));
+        QFile::setPermissions(locked, QFileDevice::Permissions());
+        if (QFileInfo(locked).isReadable())
+            QSKIP("Running with permissions that can read any file.");
+        Anonymizer anonymizer;
+        const RunResult result = anonymizeTree(dir.filePath("in"), dir.filePath("out"), {}, Profile(), anonymizer);
+        QFile::setPermissions(locked, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+        QCOMPARE(result.written, 1);
+        QCOMPARE(result.failed, 1);
+        QVERIFY(result.files[1].input.endsWith("locked.dcm"));
+        QVERIFY2(result.files[1].error.contains("locked.dcm"), qPrintable(result.files[1].error));
     }
 
     void neverCallsBurnedInFilesClean()

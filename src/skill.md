@@ -20,8 +20,8 @@ and never tell the person that files are safe to share on anon's word alone.
 1. Check first: `anon check <file-or-folder> --json` lists every tag that still
    holds PHI (tag, name, reason; never the values) and exits 1 if any is found.
 2. Anonymize: `anon run <input> <output-folder> --audit <audit.json> --json`.
-   - The output folder must be separate from the input. Files are renamed to
-     their new SOP Instance UID, so no original filename leaks.
+   - The output folder must be separate from the input and empty. Files are
+     renamed to their new SOP Instance UID, so no original filename leaks.
    - The audit maps original UIDs to new ones. It re-identifies the data:
      keep it outside the output folder and never share it with the output.
    - `--profile p.json` changes the defaults (see below).

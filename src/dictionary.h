@@ -10,7 +10,9 @@ namespace dicom::dictionary {
 // The profile's action codes, folded to what anon does with them:
 // 'X' remove, 'Z' empty, 'D' dummy value, 'U' new UID, 'K' keep.
 // Combined codes take the strictest action that keeps the file valid:
-// X/Z and Z/D empty the attribute, X/D and X/Z/D remove it.
+// X/Z and Z/D empty the attribute, X/D and X/Z/D remove it. X/Z/U*
+// sequences are kept with the UIDs inside them replaced, and a dummy UID is
+// a new UID.
 struct Entry {
     Tag tag;
     char vr[3];

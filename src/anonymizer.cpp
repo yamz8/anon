@@ -33,6 +33,9 @@ constexpr Tag CodingSchemeDesignator = makeTag(0x0008, 0x0102);
 constexpr Tag CodeMeaning = makeTag(0x0008, 0x0104);
 constexpr Tag PixelData = makeTag(0x7FE0, 0x0010);
 
+// anon's own implementation class UID, a fixed UUID-derived 2.25 UID.
+constexpr const char *ImplementationClassUID = "2.25.151464987344366010310561032049672268971";
+
 QString tr(const char *text) { return QCoreApplication::translate("anon", text); }
 
 // The tags anon writes to record what it did. They are always anon's own,
@@ -377,13 +380,15 @@ Anonymizer::Decision Anonymizer::decide(const Element &element, const Profile &p
     const auto *entry = dictionary::lookup(tag);
     const bool privateTag = group & 1;
     const bool overlay = (group & 0xFF00) == 0x6000 && (number == 0x3000 || number == 0x4000);
+    // Retired curves (50xx) can hold text and traces of the patient.
+    const bool curve = (group & 0xFF00) == 0x5000;
     // The profile's list can't name every attribute a device writes. Any
     // other date or person name is removed rather than passed through.
-    const bool unlisted = !(entry && entry->basic) && !privateTag && !overlay &&
+    const bool unlisted = !(entry && entry->basic) && !privateTag && !overlay && !curve &&
                           (element.vr == "DA" || element.vr == "DT" || element.vr == "PN");
     const char code = unlisted ? 'X' : entry ? entry->basic : 0;
     const bool userChoice = profile.actions.contains(tag) && !isRecordTag(tag);
-    decision.phi = privateTag || overlay || (code && code != 'K');
+    decision.phi = privateTag || overlay || curve || (code && code != 'K');
 
     if (userChoice) {
         decision.action = profile.actions.value(tag);
@@ -394,6 +399,9 @@ Anonymizer::Decision Anonymizer::decide(const Element &element, const Profile &p
     } else if (overlay) {
         decision.action = Action::Remove;
         decision.reason = tr("Overlays can hold text");
+    } else if (curve) {
+        decision.action = Action::Remove;
+        decision.reason = tr("Curves can hold text");
     } else {
         switch (code) {
         case 'X':
@@ -524,8 +532,16 @@ File Anonymizer::transform(const File &file, const Profile &profile, QList<Row> 
             putString(out.meta, MediaStorageSOPInstanceUID, "UI", uid(original));
         }
     }
-    for (Tag tag : {makeTag(0x0002, 0x0016), makeTag(0x0002, 0x0100), makeTag(0x0002, 0x0102)})
+    // The AE titles name the machines the file passed through, and the
+    // implementation fields must name the program that last wrote the file
+    // (PS3.10 7.1), which is now anon rather than the scanner.
+    for (Tag tag : {makeTag(0x0002, 0x0016), makeTag(0x0002, 0x0017), makeTag(0x0002, 0x0018),
+                    makeTag(0x0002, 0x0100), makeTag(0x0002, 0x0102)})
         remove(out.meta, tag);
+    putString(out.meta, makeTag(0x0002, 0x0012), "UI", ImplementationClassUID);
+    const QString version = QCoreApplication::applicationVersion();
+    putString(out.meta, makeTag(0x0002, 0x0013), "SH",
+              version.isEmpty() ? QStringLiteral("ANON") : QStringLiteral("ANON_") + version);
 
     // Record what was done in the file itself (PS3.15 E.1.1), and never say
     // the identity is removed while the pixels may still show it.

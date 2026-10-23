@@ -191,5 +191,8 @@
   "Enter up to 64 characters.": "Escribe hasta 64 caracteres.",
   "Enter up to 1024 characters.": "Escribe hasta 1024 caracteres.",
   "Enter up to 10240 characters.": "Escribe hasta 10240 caracteres.",
-  "This tag holds binary data, so it can only be emptied.": "Esta etiqueta contiene datos binarios, así que solo se puede vaciar."
+  "This tag holds binary data, so it can only be emptied.": "Esta etiqueta contiene datos binarios, así que solo se puede vaciar.",
+  "Curves can hold text": "Las curvas pueden contener texto",
+  "%1: folder can't be read": "%1: no se puede leer la carpeta",
+  "Choose an empty output folder, so this run's copies don't mix with another run's.": "Elige una carpeta de salida vacía, para que las copias de esta ejecución no se mezclen con las de otra."
 }

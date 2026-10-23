@@ -191,5 +191,8 @@
   "Enter up to 64 characters.": "Geben Sie höchstens 64 Zeichen ein.",
   "Enter up to 1024 characters.": "Geben Sie höchstens 1024 Zeichen ein.",
   "Enter up to 10240 characters.": "Geben Sie höchstens 10240 Zeichen ein.",
-  "This tag holds binary data, so it can only be emptied.": "Dieses Tag enthält Binärdaten und kann nur geleert werden."
+  "This tag holds binary data, so it can only be emptied.": "Dieses Tag enthält Binärdaten und kann nur geleert werden.",
+  "Curves can hold text": "Kurven können Text enthalten",
+  "%1: folder can't be read": "%1: Ordner kann nicht gelesen werden",
+  "Choose an empty output folder, so this run's copies don't mix with another run's.": "Wähle einen leeren Ausgabeordner, damit sich die Kopien dieses Durchlaufs nicht mit denen eines anderen vermischen."
 }

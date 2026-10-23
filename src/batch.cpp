@@ -45,13 +45,24 @@ QStringList collectInputs(const QString &path, QStringList *skipped) {
     QStringList files;
     if (!info.isDir())
         return files;
-    QDirIterator iterator(info.absoluteFilePath(), QDir::Files | QDir::Hidden, QDirIterator::Subdirectories);
-    while (iterator.hasNext())
-        files << iterator.next();
+    QDirIterator iterator(info.absoluteFilePath(), QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot | QDir::Hidden,
+                          QDirIterator::Subdirectories);
+    while (iterator.hasNext()) {
+        const QFileInfo entry = iterator.nextFileInfo();
+        if (entry.isFile())
+            files << entry.absoluteFilePath();
+        else if (!entry.isReadable() || !entry.isExecutable())
+            skipped->append(tr("%1: folder can't be read").arg(entry.absoluteFilePath()));
+    }
     std::sort(files.begin(), files.end());
 
     QStringList dicom;
     for (const auto &file : files) {
+        // A file anon can't open may well be DICOM; reading it reports why.
+        if (!QFileInfo(file).isReadable()) {
+            dicom << file;
+            continue;
+        }
         if (!looksLikeDicom(file)) {
             skipped->append(tr("%1: not a DICOM file").arg(file));
             continue;
@@ -77,6 +88,10 @@ QString unsafeDestination(const QString &input, const QString &outputDirectory, 
         return tr("The output folder must be separate from the input folder.");
     if (!in.isDir() && output == source)
         return tr("The output folder must be separate from the folder the original is in.");
+    // Each run makes new UIDs, so a second run's copies of a study wouldn't
+    // match the first run's, and the folder would hold both.
+    if (QFileInfo(output).isDir() && !QDir(output).isEmpty(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden))
+        return tr("Choose an empty output folder, so this run's copies don't mix with another run's.");
     if (!auditPath.isEmpty()) {
         const QString audit = resolved(auditPath);
         if (inside(audit, output))

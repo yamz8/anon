@@ -191,5 +191,8 @@
   "Enter up to 64 characters.": "Angiv højst 64 tegn.",
   "Enter up to 1024 characters.": "Angiv højst 1024 tegn.",
   "Enter up to 10240 characters.": "Angiv højst 10240 tegn.",
-  "This tag holds binary data, so it can only be emptied.": "Dette tag indeholder binære data, så det kan kun tømmes."
+  "This tag holds binary data, so it can only be emptied.": "Dette tag indeholder binære data, så det kan kun tømmes.",
+  "Curves can hold text": "Kurver kan indeholde tekst",
+  "%1: folder can't be read": "%1: mappen kan ikke læses",
+  "Choose an empty output folder, so this run's copies don't mix with another run's.": "Vælg en tom outputmappe, så kopierne fra denne kørsel ikke blandes med en anden kørsels."
 }
