@@ -2,9 +2,9 @@
 
 #include "dicom.h"
 
-// The tags anon knows by name: every attribute in the PS3.15 Basic
-// Application Level Confidentiality Profile (Table E.1-1) with its action,
-// plus the common ones implicit VR files need a value representation for.
+// Every tag in the DICOM data dictionary (PS3.6) by name and VR, with the
+// action the PS3.15 Basic Application Level Confidentiality Profile
+// (Table E.1-1) gives it.
 namespace dicom::dictionary {
 
 // The profile's action codes, folded to what anon does with them:

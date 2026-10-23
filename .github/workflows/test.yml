@@ -1,0 +1,16 @@
+name: test
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    # Arch matches what Omarchy builds against.
+    container: archlinux:latest
+    steps:
+      - run: pacman -Syu --noconfirm --needed base-devel qt6-base qt6-declarative python git
+      - uses: actions/checkout@v4
+      - run: bin/test
+      - run: bin/e2e

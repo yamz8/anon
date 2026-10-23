@@ -1,0 +1,63 @@
+#!/bin/sh
+# Runs anon end to end over a wide matrix of made-up DICOM files and checks
+# every output with two independent readers (pydicom and GDCM). The first run
+# sets up a Python environment in build/e2e-venv, which needs the network.
+set -eu
+
+ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+ANON="${ANON:-$ROOT/build/anon}"
+VENV="$ROOT/build/e2e-venv"
+[ -n "${ANON_SKIP_BUILD:-}" ] || "$ROOT/bin/build"
+
+if [ ! -x "$VENV/bin/python" ]; then
+  python3 -m venv "$VENV"
+  "$VENV/bin/pip" install --quiet pydicom numpy python-gdcm
+fi
+PY="$VENV/bin/python -W ignore"
+
+WORK="$(mktemp -d)"
+trap 'chmod -R u+rwx "$WORK"; rm -rf "$WORK"' EXIT
+cd "$WORK"
+$PY "$ROOT/tests/e2e/make_matrix.py" in
+find in -type f -print0 | sort -z | xargs -0 sha256sum > before.sha
+
+failed=0
+run() {
+  name=$1 mode=$2 profile=$3; shift 3
+  printf '%s\n' "$profile" > "p_$name.json"
+  echo "== $name"
+  # The matrix holds files anon must refuse, so a run exits 1 by design.
+  "$ANON" run in "out_$name" --profile "p_$name.json" --audit "audit_$name.json" --json > "run_$name.json" || true
+  $PY "$ROOT/tests/e2e/verify.py" "$mode" "run_$name.json" "audit_$name.json" "$@" || failed=1
+  # Checking the output under the same profile finds only the burned-in risks.
+  "$ANON" check "out_$name" --profile "p_$name.json" --json > "check_$name.json" || true
+  $PY -c "
+import json, sys
+d = json.load(open('check_$name.json'))
+left = [(f['path'], x['name']) for f in d['files'] for x in f.get('findings', []) if x['name'] != 'PixelData']
+print('check on output:', 'clean' if not left else left[:5])
+sys.exit(1 if left else 0)" || failed=1
+}
+
+run clean clean '{"format":"anon-profile","version":1,"dates":"clean"}'
+run shift shift '{"format":"anon-profile","version":1,"dates":"shift"}'
+run keep keep '{"format":"anon-profile","version":1,"dates":"keep"}'
+run content clean '{"format":"anon-profile","version":1,"tags":{"(0040,A730)":{"action":"keep"}}}' content-kept
+
+echo "== refusals"
+expect_refusal() {
+  label=$1; shift
+  if "$@" > /dev/null 2> err.txt; then echo "not refused: $label"; failed=1; else echo "refused: $label ($(head -c 80 err.txt))"; fi
+}
+expect_refusal "output is the input" "$ANON" run in in
+expect_refusal "output inside the input" "$ANON" run in in/out
+expect_refusal "audit inside the output" "$ANON" run in out_x --audit out_x/audit.json
+expect_refusal "output already used" "$ANON" run in out_clean
+
+if find in -type f -print0 | sort -z | xargs -0 sha256sum | cmp -s - before.sha; then
+  echo "originals unchanged"
+else
+  echo "ORIGINALS CHANGED"; failed=1
+fi
+[ "$failed" = 0 ] && echo "e2e passed" || echo "e2e FAILED"
+exit "$failed"

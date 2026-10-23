@@ -146,14 +146,23 @@ to English.
 ## Development
 
 ```sh
-bin/build   # qmake6 + make into build/anon
-bin/test    # builds and runs the tests offscreen
+bin/build              # qmake6 + make into build/anon
+bin/test               # builds and runs the tests offscreen
+bin/e2e                # runs anon over made-up files of every kind and checks the output
+bin/update-dictionary  # refreshes src/dictionary.cpp from the DICOM standard
 ```
 
 The tests generate synthetic DICOM files in temporary folders (no real patient
 data, ever) and check tag removal, consistent UID remapping, consistent date
 shifting, refusal of unsafe destinations, burned-in warnings, and that inputs
 are left byte-for-byte unchanged.
+
+`bin/e2e` goes further: it writes made-up files of every common modality and
+object type (CT to RT plans, structured reports, segmentations, waveforms,
+PDFs), every value representation, compressed and broken files, and checks
+each output with two independent readers (pydicom and GDCM) for leftover
+identifiers, broken references, changed pixels, and consistent date shifts.
+Its first run installs those readers into `build/e2e-venv`.
 
 ## License
 
