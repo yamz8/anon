@@ -425,6 +425,8 @@ save("big/enhanced_ct.dcm", big)
 for name, ts in [("jpeg_baseline", U.JPEGBaseline8Bit), ("jpeg_lossless", U.JPEGLosslessSV1),
                  ("j2k", U.JPEG2000Lossless), ("rle", U.RLELossless), ("jpegls", U.JPEGLSLossless)]:
     d = image(base(U.CTImageStorage, "CT", patient="B", date="19380601"))
+    # Fixtures are not decodable images, so the readers are not asked to accept
+    # them here. anon still anonymizes the tags and copies the fragments.
     save(f"compressed/{name}.dcm", d, ts, want="error", raw_pixels=encapsulate([b"\xff\xd8 fake frame \xff\xd9"]))
 bed = image(base(U.CTImageStorage, "CT", patient="B", date="19380601"))
 bed.file_meta = FileMetaDataset()

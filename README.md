@@ -19,9 +19,11 @@ separate folder and never touches the originals.
 
 ## What it does
 
-- Reads DICOM Part 10 files in explicit and implicit VR little endian, with a
-  small C++ reader and writer of its own. Compressed and big endian files are
-  listed with their transfer syntax as unsupported, never skipped silently.
+- Reads DICOM Part 10 files in little endian, with a small C++ reader and
+  writer of its own. Compressed files (JPEG, JPEG 2000, RLE, and the rest of
+  the encapsulated syntaxes) have their tags anonymized and their pixel data
+  copied through unchanged. Big endian and deflated files are listed with
+  their transfer syntax as unsupported, never skipped silently.
 - Shows a tag table with each tag's name, original value, action (Keep,
   Remove, Replace, or Hash), and new value. PHI tags are marked in red with a
   stripe, and a diff view lists only what changes.
@@ -33,7 +35,11 @@ separate folder and never touches the originals.
   name is removed too, and so are retired curves (group 50xx).
 - Dates can follow the profile (removed or emptied), be kept, or be shifted by
   one random offset per patient, so intervals between studies survive but the
-  real dates don't.
+  real dates don't. Keep and shift follow the attributes PS3.15's longitudinal
+  options actually list. A birth date is not one of them, so it is still
+  emptied, and a birth time the profile removes is still removed. Times of day
+  that the option does list are left as they were, so a study that runs past
+  midnight keeps its interval.
 - UIDs are remapped consistently across a whole run, so a series stays a
   series and references between instances still resolve. New UIDs use the
   `2.25.` root, derived from a secret made for each run.
@@ -46,8 +52,8 @@ separate folder and never touches the originals.
   folder, and one that isn't empty, since each run makes new UIDs and two
   runs' copies of a study wouldn't match.
 - Writes an audit JSON mapping original UIDs to new ones, with per-patient
-  date offsets, to a location you choose outside the output folder. The audit
-  re-identifies the data: keep it private.
+  date offsets keyed by the original patient id, to a location you choose
+  outside the output folder. The audit re-identifies the data: keep it private.
 - Saves and loads your choices as a profile (JSON).
 
 ## Install
@@ -105,10 +111,12 @@ anon open [path]
 
 - `anon check` lists the tags that still hold PHI under the profile (tag,
   name, and reason, never the values) and exits 1 if it finds any, or if a file
-  may have burned-in text. It recognizes anon's own output: `2.25.` UIDs,
-  `ANON…` pseudonyms, emptied values, and dates marked as shifted. Devices
-  issue `2.25.` UIDs too, so those only pass in a file that records its
-  de-identification.
+  may have burned-in text. Pass the same profile you anonymized with. The
+  default profile wants dates removed, so a file whose dates were only shifted
+  still fails it. It recognizes anon's own output: `2.25.` UIDs, `ANON…`
+  pseudonyms, and emptied values. A file that merely says its dates were
+  shifted does not get a pass under the default profile. Devices issue `2.25.`
+  UIDs too, so those only pass in a file that records its de-identification.
 - `anon run` anonymizes into the output folder. Without `--audit`, the UID
   mapping is not saved.
 - `anon skill install` installs a short skill so coding agents know how to use

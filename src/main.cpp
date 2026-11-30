@@ -16,10 +16,6 @@
 #include "translator.h"
 
 int main(int argc, char *argv[]) {
-    // anon themes itself, and the GTK platform theme only adds accessibility
-    // bus noise and crashes inside GTK when the desktop theme changes.
-    qputenv("QT_QPA_PLATFORMTHEME", "generic");
-
     // Commands draw no window, so they must not need a display, even where
     // the desktop exports QT_QPA_PLATFORM=wayland. Bare anon prints help, as a
     // command line tool should; the launcher runs anon open.

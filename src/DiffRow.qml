@@ -18,7 +18,12 @@ Item {
         color: theme.accent
         opacity: root.selected ? 0.18 : 0.07
     }
-    Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: "#1d1d22" }
+    Rectangle {
+        anchors.bottom: parent.bottom
+        width: parent.width
+        height: 1
+        color: Qt.rgba(theme.foreground.r, theme.foreground.g, theme.foreground.b, 0.1)
+    }
 
     HoverHandler { id: hover }
     TapHandler { onTapped: root.picked() }
@@ -36,7 +41,7 @@ Item {
             Layout.fillWidth: true
             text: "%1  %2".arg(root.row.tag).arg(root.row.name)
             font.bold: true
-            color: root.row.phi ? "#ef6461" : "#e6e6ea"
+            color: root.row.phi ? theme.colors.red : theme.foreground
             elide: Text.ElideRight
         }
         Label {
@@ -45,7 +50,7 @@ Item {
             text: "− " + (root.row.original === "" ? qsTr("(empty)") : root.row.original)
             textFormat: Text.PlainText
             font.family: "monospace"
-            color: "#ef6461"
+            color: theme.colors.red
             elide: Text.ElideRight
         }
         Label {
@@ -54,7 +59,7 @@ Item {
                 : "+ " + (root.row.value === "" ? qsTr("(empty)") : root.row.value)
             textFormat: Text.PlainText
             font.family: "monospace"
-            color: root.row.removed ? "#8b8b94" : "#7ed491"
+            color: root.row.removed ? theme.colors.muted : theme.colors.green
             elide: Text.ElideRight
         }
     }

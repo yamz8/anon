@@ -2,6 +2,7 @@
 
 #include <QCoreApplication>
 #include <QHash>
+#include <algorithm>
 
 namespace dicom::dictionary {
 namespace {
@@ -323,9 +324,9 @@ const Entry entries[] = {
     {0x00100028, "US", "SubjectRelativePositionInImage", 0},
     {0x00100030, "DA", "PatientBirthDate", 'Z'},
     {0x00100032, "TM", "PatientBirthTime", 'X'},
-    {0x00100033, "LO", "PatientBirthDateInAlternativeCalendar", 0},
-    {0x00100034, "LO", "PatientDeathDateInAlternativeCalendar", 0},
-    {0x00100035, "CS", "PatientAlternativeCalendar", 0},
+    {0x00100033, "LO", "PatientBirthDateInAlternativeCalendar", 'X'},
+    {0x00100034, "LO", "PatientDeathDateInAlternativeCalendar", 'X'},
+    {0x00100035, "CS", "PatientAlternativeCalendar", 'X'},
     {0x00100040, "CS", "PatientSex", 'Z'},
     {0x00100041, "SQ", "GenderIdentitySequence", 'X'},
     {0x00100042, "UT", "SexParametersForClinicalUseCategoryComment", 'X'},
@@ -5299,8 +5300,9 @@ QByteArray vrFor(Tag tag) {
     // Private creators are always LO; repeating overlay groups have fixed VRs.
     if ((groupOf(tag) & 1) && elementOf(tag) >= 0x0010 && elementOf(tag) <= 0x00FF)
         return "LO";
-    if ((groupOf(tag) & 0xFF00) == 0x6000) {
+    if ((groupOf(tag) & 0xFF00) == 0x6000 && !(groupOf(tag) & 1)) {
         if (elementOf(tag) == 0x3000) return "OW";
+        if (elementOf(tag) == 0x1500 || elementOf(tag) == 0x0022) return "LO";
         if (elementOf(tag) == 0x4000) return "LT";
     }
     return "UN";
@@ -5313,10 +5315,12 @@ QString nameFor(Tag tag) {
         return elementOf(tag) >= 0x0010 && elementOf(tag) <= 0x00FF
                    ? QCoreApplication::translate("anon", "Private creator")
                    : QCoreApplication::translate("anon", "Private tag");
-    if ((groupOf(tag) & 0xFF00) == 0x6000 && elementOf(tag) == 0x3000)
-        return QStringLiteral("OverlayData");
-    if ((groupOf(tag) & 0xFF00) == 0x6000 && elementOf(tag) == 0x4000)
-        return QStringLiteral("OverlayComments");
+    if ((groupOf(tag) & 0xFF00) == 0x6000 && !(groupOf(tag) & 1)) {
+        if (elementOf(tag) == 0x3000) return QStringLiteral("OverlayData");
+        if (elementOf(tag) == 0x4000) return QStringLiteral("OverlayComments");
+        if (elementOf(tag) == 0x1500) return QStringLiteral("OverlayLabel");
+        if (elementOf(tag) == 0x0022) return QStringLiteral("OverlayDescription");
+    }
     return QCoreApplication::translate("anon", "Unknown tag");
 }
 
@@ -5326,6 +5330,188 @@ QList<Entry> profileEntries() {
         if (entry.basic)
             list << entry;
     return list;
+}
+
+
+// BEGIN longitudinal
+// Tags the PS3.15 longitudinal date options apply to (Table E.1-1, 2026e).
+// Generated from the standard; bin/update-dictionary refreshes this list.
+static const Tag temporalOptionTags[] = {
+    0x00080012,
+    0x00080013,
+    0x00080015,
+    0x00080020,
+    0x00080021,
+    0x00080022,
+    0x00080023,
+    0x00080024,
+    0x00080025,
+    0x0008002A,
+    0x00080030,
+    0x00080031,
+    0x00080032,
+    0x00080033,
+    0x00080034,
+    0x00080035,
+    0x00080106,
+    0x00080107,
+    0x00080201,
+    0x001021D0,
+    0x00120086,
+    0x00120087,
+    0x0014407C,
+    0x0014407E,
+    0x0016008D,
+    0x00180027,
+    0x00180035,
+    0x00181012,
+    0x00181014,
+    0x00181042,
+    0x00181043,
+    0x00181072,
+    0x00181073,
+    0x00181078,
+    0x00181079,
+    0x00181200,
+    0x00181201,
+    0x00181202,
+    0x00181203,
+    0x00181204,
+    0x00181205,
+    0x0018700C,
+    0x0018700E,
+    0x00189074,
+    0x00189151,
+    0x00189369,
+    0x0018936A,
+    0x00189516,
+    0x00189517,
+    0x00189623,
+    0x00189701,
+    0x00189804,
+    0x00189919,
+    0x0018A002,
+    0x00203403,
+    0x00203405,
+    0x00320032,
+    0x00320033,
+    0x00320034,
+    0x00320035,
+    0x00321000,
+    0x00321001,
+    0x00321010,
+    0x00321011,
+    0x00321040,
+    0x00321041,
+    0x00321050,
+    0x00321051,
+    0x00340007,
+    0x0038001A,
+    0x0038001B,
+    0x0038001C,
+    0x0038001D,
+    0x00380020,
+    0x00380021,
+    0x00380030,
+    0x00380032,
+    0x003A0314,
+    0x00400002,
+    0x00400003,
+    0x00400004,
+    0x00400005,
+    0x00400244,
+    0x00400245,
+    0x00400250,
+    0x00400251,
+    0x00402004,
+    0x00402005,
+    0x00404005,
+    0x00404008,
+    0x00404010,
+    0x00404011,
+    0x00404050,
+    0x00404051,
+    0x00404052,
+    0x0040A023,
+    0x0040A024,
+    0x0040A030,
+    0x0040A032,
+    0x0040A033,
+    0x0040A034,
+    0x0040A035,
+    0x0040A082,
+    0x0040A110,
+    0x0040A112,
+    0x0040A120,
+    0x0040A121,
+    0x0040A122,
+    0x0040A13A,
+    0x0040A192,
+    0x0040A193,
+    0x0040B034,
+    0x0040B036,
+    0x0040DB06,
+    0x0040DB07,
+    0x0040E004,
+    0x00440004,
+    0x0044000B,
+    0x00440010,
+    0x00440104,
+    0x00440105,
+    0x00686226,
+    0x00686270,
+    0x00700082,
+    0x00700083,
+    0x0072000A,
+    0x00720061,
+    0x00720063,
+    0x0072006B,
+    0x01000420,
+    0x04000105,
+    0x04000310,
+    0x04000562,
+    0x21000040,
+    0x21000050,
+    0x30060008,
+    0x30060009,
+    0x3006002D,
+    0x3006002E,
+    0x30080024,
+    0x30080025,
+    0x30080054,
+    0x30080056,
+    0x30080162,
+    0x30080164,
+    0x30080166,
+    0x30080168,
+    0x30080250,
+    0x30080251,
+    0x300A0006,
+    0x300A0007,
+    0x300A022C,
+    0x300A022E,
+    0x300A0736,
+    0x300A073A,
+    0x300A0741,
+    0x300A0760,
+    0x300C0127,
+    0x300E0004,
+    0x300E0005,
+    0x3010004C,
+    0x3010004D,
+    0x30100085,
+    0x40080100,
+    0x40080101,
+    0x40080108,
+    0x40080109,
+    0x40080112,
+    0x40080113
+};
+
+// END longitudinal
+
+bool longitudinal(Tag tag) {
+    return std::binary_search(std::begin(temporalOptionTags), std::end(temporalOptionTags), tag);
 }
 
 }

@@ -25,14 +25,18 @@ and never tell the person that files are safe to share on anon's word alone.
    - The audit maps original UIDs to new ones. It re-identifies the data:
      keep it outside the output folder and never share it with the output.
    - `--profile p.json` changes the defaults (see below).
-3. Verify: `anon check <output-folder> --json` should report nothing. A
-   `burnedInRisk` count or a PixelData finding means the pixels may show
+3. Verify with the same profile: `anon check <output-folder> --profile p.json --json`
+   should report nothing but burned-in pixel risks. Without `--profile`, check
+   uses the basic profile and will still flag dates that were only shifted.
+   A `burnedInRisk` count or a PixelData finding means the pixels may show
    patient details (ultrasound, secondary capture, BurnedInAnnotation YES).
    anon cannot clean pixels: tell the person to inspect those images.
 
-Unsupported transfer syntaxes (compressed or big endian files) are reported as
-errors per file, never skipped silently. Convert them to explicit VR little
-endian first (for example with `gdcmconv --raw` or `dcmconv +te`).
+Compressed little endian files (JPEG and the other encapsulated syntaxes) are
+anonymized; their pixel data is copied through and may still show patient
+details. Big endian and deflated files are reported as errors per file, never
+skipped silently. Convert those to explicit VR little endian first (for
+example with `gdcmconv --raw` or `dcmconv +te`).
 
 ## Profiles
 
@@ -50,8 +54,10 @@ endian first (for example with `gdcmconv --raw` or `dcmconv +te`).
 }
 ```
 
-- `dates`: `clean` follows the profile, `keep` retains dates, `shift` moves all
-  dates by one random offset per patient (intervals survive).
+- `dates`: `clean` follows the profile, `keep` retains the dates the
+  longitudinal option lists, `shift` moves those dates by one random offset
+  per patient (intervals survive). Birth dates are not in that list, so they
+  are still removed.
 - `remapUids`: give study, series, and instance UIDs consistent new 2.25 UIDs.
 - `tags` actions: `keep`, `remove`, `replace` (with `value`, or empty), `hash`
   (a consistent `ANON…` pseudonym, or a new UID for UI tags). A `value` must be

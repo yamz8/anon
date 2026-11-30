@@ -38,8 +38,8 @@ Rectangle {
         width: Math.min(parent.width - 48, 620)
         height: Math.min(parent.height - 48, grid.implicitHeight + 72)
         radius: theme.radius
-        color: "#16161a"
-        border.color: "#26262c"
+        color: theme.surface
+        border.color: Qt.rgba(theme.foreground.r, theme.foreground.g, theme.foreground.b, 0.14)
 
         Label {
             id: heading
@@ -47,9 +47,9 @@ Rectangle {
             anchors.left: parent.left
             anchors.margins: 20
             text: qsTr("Shortcuts")
-            font.pixelSize: 18
+            font.pixelSize: theme.textSize + 6
             font.bold: true
-            color: "#e6e6ea"
+            color: theme.foreground
         }
 
         Flickable {
@@ -80,7 +80,7 @@ Rectangle {
                         wrapMode: isKey ? Text.NoWrap : Text.WordWrap
                         font.family: isKey ? "monospace" : Qt.application.font.family
                         font.bold: isKey
-                        color: isKey ? theme.accent : "#e6e6ea"
+                        color: isKey ? theme.accent : theme.foreground
                     }
                 }
             }

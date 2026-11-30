@@ -23,6 +23,9 @@ struct Entry {
 const Entry *lookup(Tag tag);
 QByteArray vrFor(Tag tag);
 QString nameFor(Tag tag);
+// True for attributes the PS3.15 longitudinal date options list. Birth date
+// is not among them: those options do not retain it.
+bool longitudinal(Tag tag);
 // Every entry with a profile action, for documentation and tests.
 QList<Entry> profileEntries();
 
