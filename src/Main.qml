@@ -11,19 +11,22 @@ ApplicationWindow {
     minimumHeight: 480
     visible: true
     title: "Anon"
-    color: "#0e0e10"
+    color: theme.background
+    font.pixelSize: theme.textSize
 
-    Material.theme: Material.Dark
+    Material.theme: theme.light ? Material.Light : Material.Dark
     Material.accent: theme.accent
+    Material.background: theme.background
+    Material.foreground: theme.foreground
     Material.roundedScale: theme.radius
 
-    readonly property color surface: "#16161a"
-    readonly property color lineColor: "#26262c"
-    readonly property color textColor: "#e6e6ea"
-    readonly property color dim: "#8b8b94"
-    readonly property color danger: "#ef6461"
-    readonly property color hashColor: "#6cb6ff"
-    readonly property color warn: "#f0a35e"
+    readonly property color surface: theme.surface
+    readonly property color lineColor: Qt.rgba(theme.foreground.r, theme.foreground.g, theme.foreground.b, 0.14)
+    readonly property color textColor: theme.foreground
+    readonly property color dim: theme.colors.muted
+    readonly property color danger: theme.colors.red
+    readonly property color hashColor: theme.colors.blue
+    readonly property color warn: theme.colors.orange
 
     property bool helpVisible: false
     property bool showDiff: false
@@ -31,7 +34,8 @@ ApplicationWindow {
     property int selectedDiff: 0
     property bool forceQuit: false
     readonly property bool dialogOpen: editDialog.visible || quitDialog.visible
-    readonly property bool keysEnabled: !dialogOpen && !backend.busy
+    readonly property bool menuOpen: profileMenu.opened || dateBox.popup.visible
+    readonly property bool keysEnabled: !dialogOpen && !menuOpen && !helpVisible && !backend.busy
     readonly property int currentRow: showDiff ? (backend.diffRows.length ? backend.diffRows[Math.min(selectedDiff, backend.diffRows.length - 1)].index : -1)
                                                : (backend.rows.length ? Math.min(selectedRow, backend.rows.length - 1) : -1)
     readonly property var current: currentRow >= 0 ? backend.rows[currentRow] : null
@@ -76,37 +80,37 @@ ApplicationWindow {
         }
     }
 
-    Shortcut { sequences: ["?", "Shift+?"]; context: Qt.ApplicationShortcut; enabled: !win.dialogOpen; onActivated: win.helpVisible = !win.helpVisible }
-    Shortcut { sequence: "Escape"; context: Qt.ApplicationShortcut; enabled: win.helpVisible; onActivated: win.helpVisible = false }
-    Shortcut { sequence: "Q"; context: Qt.ApplicationShortcut; enabled: !win.dialogOpen; onActivated: win.requestQuit() }
-    Shortcut { sequence: "Space"; context: Qt.ApplicationShortcut; enabled: win.keysEnabled; onActivated: backend.anonymize() }
-    Shortcut { sequence: "Tab"; context: Qt.ApplicationShortcut; enabled: win.keysEnabled; onActivated: win.showDiff = !win.showDiff }
-    Shortcut { sequence: "K"; context: Qt.ApplicationShortcut; enabled: win.keysEnabled; onActivated: win.setAction("keep") }
-    Shortcut { sequence: "R"; context: Qt.ApplicationShortcut; enabled: win.keysEnabled; onActivated: win.setAction("replace") }
-    Shortcut { sequence: "H"; context: Qt.ApplicationShortcut; enabled: win.keysEnabled; onActivated: win.setAction("hash") }
-    Shortcut { sequences: ["X", "Delete"]; context: Qt.ApplicationShortcut; enabled: win.keysEnabled; onActivated: win.setAction("remove") }
-    Shortcut { sequences: ["E", "Return", "Enter"]; context: Qt.ApplicationShortcut; enabled: win.keysEnabled; onActivated: win.editCurrent() }
-    Shortcut { sequence: "Backspace"; context: Qt.ApplicationShortcut; enabled: win.keysEnabled && !!win.current; onActivated: backend.resetTag(win.currentRow) }
-    Shortcut { sequences: [StandardKey.Undo]; context: Qt.ApplicationShortcut; enabled: win.keysEnabled; onActivated: backend.undo() }
-    Shortcut { sequences: ["Ctrl+Shift+Z", StandardKey.Redo]; context: Qt.ApplicationShortcut; enabled: win.keysEnabled; onActivated: backend.redo() }
-    Shortcut { sequence: "Up"; context: Qt.ApplicationShortcut; enabled: win.keysEnabled; onActivated: win.moveSelection(-1) }
-    Shortcut { sequence: "Down"; context: Qt.ApplicationShortcut; enabled: win.keysEnabled; onActivated: win.moveSelection(1) }
-    Shortcut { sequence: "PgUp"; context: Qt.ApplicationShortcut; enabled: win.keysEnabled; onActivated: win.moveSelection(-15) }
-    Shortcut { sequence: "PgDown"; context: Qt.ApplicationShortcut; enabled: win.keysEnabled; onActivated: win.moveSelection(15) }
-    Shortcut { sequence: "Home"; context: Qt.ApplicationShortcut; enabled: win.keysEnabled; onActivated: win.moveSelection(-100000) }
-    Shortcut { sequence: "End"; context: Qt.ApplicationShortcut; enabled: win.keysEnabled; onActivated: win.moveSelection(100000) }
-    Shortcut { sequence: "["; context: Qt.ApplicationShortcut; enabled: win.keysEnabled; onActivated: backend.currentFile = backend.currentFile - 1 }
-    Shortcut { sequence: "]"; context: Qt.ApplicationShortcut; enabled: win.keysEnabled; onActivated: backend.currentFile = backend.currentFile + 1 }
+    Shortcut { sequences: ["?", "Shift+?"]; enabled: !win.dialogOpen && !win.menuOpen; onActivated: win.helpVisible = !win.helpVisible }
+    Shortcut { sequence: "Escape"; enabled: win.helpVisible; onActivated: win.helpVisible = false }
+    Shortcut { sequence: "Q"; enabled: !win.dialogOpen && !win.menuOpen; onActivated: win.requestQuit() }
+    Shortcut { sequence: "Space"; enabled: win.keysEnabled; onActivated: backend.anonymize() }
+    Shortcut { sequence: "Tab"; enabled: win.keysEnabled; onActivated: win.showDiff = !win.showDiff }
+    Shortcut { sequence: "K"; enabled: win.keysEnabled; onActivated: win.setAction("keep") }
+    Shortcut { sequence: "R"; enabled: win.keysEnabled; onActivated: win.setAction("replace") }
+    Shortcut { sequence: "H"; enabled: win.keysEnabled; onActivated: win.setAction("hash") }
+    Shortcut { sequences: ["X", "Delete"]; enabled: win.keysEnabled; onActivated: win.setAction("remove") }
+    Shortcut { sequences: ["E", "Return", "Enter"]; enabled: win.keysEnabled; onActivated: win.editCurrent() }
+    Shortcut { sequence: "Backspace"; enabled: win.keysEnabled && !!win.current; onActivated: backend.resetTag(win.currentRow) }
+    Shortcut { sequences: [StandardKey.Undo]; enabled: win.keysEnabled; onActivated: backend.undo() }
+    Shortcut { sequences: ["Ctrl+Shift+Z", StandardKey.Redo]; enabled: win.keysEnabled; onActivated: backend.redo() }
+    Shortcut { sequence: "Up"; enabled: win.keysEnabled; onActivated: win.moveSelection(-1) }
+    Shortcut { sequence: "Down"; enabled: win.keysEnabled; onActivated: win.moveSelection(1) }
+    Shortcut { sequence: "PgUp"; enabled: win.keysEnabled; onActivated: win.moveSelection(-15) }
+    Shortcut { sequence: "PgDown"; enabled: win.keysEnabled; onActivated: win.moveSelection(15) }
+    Shortcut { sequence: "Home"; enabled: win.keysEnabled; onActivated: win.moveSelection(-100000) }
+    Shortcut { sequence: "End"; enabled: win.keysEnabled; onActivated: win.moveSelection(100000) }
+    Shortcut { sequence: "["; enabled: win.keysEnabled; onActivated: backend.currentFile = backend.currentFile - 1 }
+    Shortcut { sequence: "]"; enabled: win.keysEnabled; onActivated: backend.currentFile = backend.currentFile + 1 }
     Shortcut {
-        sequence: "D"; context: Qt.ApplicationShortcut; enabled: win.keysEnabled
+        sequence: "D"; enabled: win.keysEnabled
         onActivated: backend.dateMode = backend.dateMode === "clean" ? "shift" : backend.dateMode === "shift" ? "keep" : "clean"
     }
-    Shortcut { sequence: "U"; context: Qt.ApplicationShortcut; enabled: win.keysEnabled; onActivated: backend.remapUids = !backend.remapUids }
-    Shortcut { sequence: "P"; context: Qt.ApplicationShortcut; enabled: win.keysEnabled; onActivated: backend.removePrivate = !backend.removePrivate }
-    Shortcut { sequence: "Ctrl+O"; context: Qt.ApplicationShortcut; enabled: win.keysEnabled; onActivated: backend.openFile() }
-    Shortcut { sequence: "Ctrl+Shift+O"; context: Qt.ApplicationShortcut; enabled: win.keysEnabled; onActivated: backend.openFolder() }
-    Shortcut { sequence: "Ctrl+L"; context: Qt.ApplicationShortcut; enabled: win.keysEnabled; onActivated: backend.openProfile() }
-    Shortcut { sequence: "Ctrl+S"; context: Qt.ApplicationShortcut; enabled: win.keysEnabled; onActivated: backend.saveProfile() }
+    Shortcut { sequence: "U"; enabled: win.keysEnabled; onActivated: backend.remapUids = !backend.remapUids }
+    Shortcut { sequence: "P"; enabled: win.keysEnabled; onActivated: backend.removePrivate = !backend.removePrivate }
+    Shortcut { sequence: "Ctrl+O"; enabled: win.keysEnabled; onActivated: backend.openFile() }
+    Shortcut { sequence: "Ctrl+Shift+O"; enabled: win.keysEnabled; onActivated: backend.openFolder() }
+    Shortcut { sequence: "Ctrl+L"; enabled: win.keysEnabled; onActivated: backend.openProfile() }
+    Shortcut { sequence: "Ctrl+S"; enabled: win.keysEnabled; onActivated: backend.saveProfile() }
 
     Connections {
         target: backend
@@ -137,7 +141,7 @@ ApplicationWindow {
 
                     Label {
                         text: "anon"
-                        font.pixelSize: 18
+                        font.pixelSize: theme.textSize + 6
                         font.bold: true
                         color: win.textColor
                     }
@@ -221,7 +225,9 @@ ApplicationWindow {
                         Layout.preferredHeight: 36
                         background: Rectangle {
                             radius: Math.min(4, theme.radius)
-                            color: dateBox.hovered || dateBox.pressed ? "#24242a" : "#1b1b20"
+                            color: dateBox.hovered || dateBox.pressed
+                                  ? Qt.rgba(theme.foreground.r, theme.foreground.g, theme.foreground.b, 0.12)
+                                  : Qt.rgba(theme.foreground.r, theme.foreground.g, theme.foreground.b, 0.06)
                         }
                         // indexOfValue() runs before the model is built, so look it up directly.
                         currentIndex: ["clean", "shift", "keep"].indexOf(backend.dateMode)
@@ -312,7 +318,7 @@ ApplicationWindow {
                                     // Reads translator.language so a language switch re-formats it.
                                     text: translator.language, Number(backend.fileChanges[index] || 0).toLocaleString(Qt.locale(), 'f', 0)
                                     color: win.dim
-                                    font.pixelSize: 12
+                                    font.pixelSize: theme.textSize
                                 }
                             }
                         }
@@ -330,6 +336,12 @@ ApplicationWindow {
                         visible: backend.burnedIn !== ""
                         tint: win.warn
                         text: qsTr("Pixels may show patient details. %1 anon only edits tags, so this file is not confirmed clean: inspect the images before sharing them.").arg(backend.burnedIn)
+                    }
+                    NoticeBar {
+                        Layout.fillWidth: true
+                        visible: backend.skippedNote !== ""
+                        tint: win.dim
+                        text: backend.skippedNote
                     }
 
                     TagRow {
@@ -350,7 +362,7 @@ ApplicationWindow {
                             Label {
                                 Layout.alignment: Qt.AlignHCenter
                                 text: qsTr("Can't anonymize this file")
-                                font.pixelSize: 20
+                                font.pixelSize: theme.textSize + 8
                                 color: win.danger
                             }
                             Label {
@@ -513,7 +525,7 @@ ApplicationWindow {
             Label {
                 Layout.alignment: Qt.AlignHCenter
                 text: backend.busy ? qsTr("Reading…") : qsTr("Open a DICOM file or folder")
-                font.pixelSize: 22
+                font.pixelSize: theme.textSize + 10
                 color: win.textColor
             }
             Label {
@@ -573,7 +585,7 @@ ApplicationWindow {
             text: parent.title
             padding: 24
             bottomPadding: 8
-            font.pixelSize: 20
+            font.pixelSize: theme.textSize + 8
             color: win.textColor
             elide: Text.ElideRight
         }
@@ -584,6 +596,8 @@ ApplicationWindow {
         ColumnLayout {
             width: parent.width
             spacing: 8
+            LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
+            LayoutMirroring.childrenInherit: true
 
             Label {
                 Layout.fillWidth: true
@@ -610,6 +624,7 @@ ApplicationWindow {
 
         footer: DialogButtonBox {
             background: Item {}
+            LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
             Button { Material.roundedScale: theme.radius; text: qsTr("Cancel"); flat: true; DialogButtonBox.buttonRole: DialogButtonBox.RejectRole }
             Button {
                 Material.roundedScale: theme.radius
@@ -635,7 +650,7 @@ ApplicationWindow {
             text: parent.title
             padding: 24
             bottomPadding: 8
-            font.pixelSize: 20
+            font.pixelSize: theme.textSize + 8
             color: win.textColor
             elide: Text.ElideRight
         }
@@ -644,11 +659,14 @@ ApplicationWindow {
         Label {
             width: parent.width
             wrapMode: Text.WordWrap
+            color: win.textColor
+            LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
             text: qsTr("The open files haven't been anonymized with these settings yet.")
         }
 
         footer: DialogButtonBox {
             background: Item {}
+            LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
             Button { Material.roundedScale: theme.radius; text: qsTr("Cancel"); flat: true; DialogButtonBox.buttonRole: DialogButtonBox.RejectRole }
             Button { Material.roundedScale: theme.radius; text: qsTr("Quit"); flat: true; DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole }
         }

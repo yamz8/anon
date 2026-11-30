@@ -1,4 +1,4 @@
-QT += core gui quick quickcontrols2 testlib dbus concurrent
+QT += core gui quick quickcontrols2 testlib dbus concurrent network
 CONFIG += c++20 testcase
 DEFINES += SRCDIR=\\\"$$PWD\\\"
 TARGET = anon_tests

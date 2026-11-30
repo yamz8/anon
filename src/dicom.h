@@ -5,9 +5,10 @@
 #include <QList>
 #include <QString>
 
-// A minimal DICOM Part 10 reader and writer for the two uncompressed little
-// endian transfer syntaxes, which is what nearly every archive exports. Any
-// other transfer syntax is refused by name rather than half-read.
+// A minimal DICOM Part 10 reader and writer. Uncompressed little endian is
+// read fully. Compressed transfer syntaxes are explicit VR little endian too,
+// so their tags are anonymized and the encapsulated pixel data is copied
+// through untouched. Big endian and deflated files are refused by name.
 namespace dicom {
 
 using Tag = quint32;
@@ -28,6 +29,9 @@ struct Element {
     // Set when a header-only read stepped over the pixel data instead of
     // copying it, so a preview of a large series stays small in memory.
     qint64 skipped = -1;
+    // Encapsulated (compressed) pixel data: value holds the raw item bytes,
+    // including the sequence delimiter, and is written back unchanged.
+    bool encapsulated = false;
 };
 
 inline constexpr char ImplicitLittleEndian[] = "1.2.840.10008.1.2";

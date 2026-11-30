@@ -202,6 +202,7 @@ bool Profile::fromJson(const QJsonObject &object, Profile *profile, QString *err
 
 bool Profile::save(const QString &path, QString *error) const {
     QSaveFile file(path);
+    file.setDirectWriteFallback(false);
     if (!file.open(QIODevice::WriteOnly) || file.write(QJsonDocument(toJson()).toJson()) < 0 || !file.commit()) {
         *error = tr("Could not save %1: %2").arg(path, file.errorString());
         return false;
@@ -379,7 +380,11 @@ Anonymizer::Decision Anonymizer::decide(const Element &element, const Profile &p
     const quint16 group = groupOf(tag), number = elementOf(tag);
     const auto *entry = dictionary::lookup(tag);
     const bool privateTag = group & 1;
-    const bool overlay = (group & 0xFF00) == 0x6000 && (number == 0x3000 || number == 0x4000);
+    // Every even group 60xx is an overlay plane. Labels and descriptions in
+    // there are free text the profile's list never names, so the whole plane
+    // goes, the same way retired curves do.
+    const bool overlay = (group & 0xFF00) == 0x6000 && !(group & 1);
+    Q_UNUSED(number);
     // Retired curves (50xx) can hold text and traces of the patient.
     const bool curve = (group & 0xFF00) == 0x5000;
     // The profile's list can't name every attribute a device writes. Any
@@ -416,16 +421,38 @@ Anonymizer::Decision Anonymizer::decide(const Element &element, const Profile &p
             break;
         default: break;
         }
-        if (isDateVr(element.vr) && (code == 'X' || code == 'Z' || code == 'D')) {
-            decision.date = true;
+        // Keep and shift are the longitudinal options, which name their own
+        // attributes. Birth date is not among them, so it stays emptied, and a
+        // birth time the profile removes stays removed. Times of day that the
+        // option does list are left as they were: one whole-day offset then
+        // keeps intervals, including a study that runs past midnight.
+        if (isDateVr(element.vr) && dictionary::longitudinal(tag)) {
             if (profile.dates == DateMode::Keep) {
+                decision.date = true;
                 decision.action = Action::Keep;
                 decision.reason = tr("Dates kept");
             } else if (profile.dates == DateMode::Shift) {
-                // Shifting by whole days leaves times of day as they were.
+                decision.date = true;
                 decision.action = element.vr == "TM" ? Action::Keep : Action::Replace;
                 decision.reason = tr("Dates shifted");
             }
+        }
+    }
+
+    // A UID the profile doesn't list still identifies the instance. Remap it
+    // unless it is a DICOM-defined UID (a SOP class, a transfer syntax).
+    if (!userChoice && element.vr == "UI" && profile.remapUids && decision.action == Action::Keep) {
+        const QString original = stringValue(element);
+        bool identifying = false;
+        for (const QString &part : original.split('\\')) {
+            const QString uidText = part.trimmed();
+            if (!uidText.isEmpty() && !uidText.startsWith(QLatin1String("1.2.840.10008.")))
+                identifying = true;
+        }
+        if (identifying) {
+            decision.action = Action::Hash;
+            decision.phi = true;
+            decision.reason = tr("Unlisted UID: new UID");
         }
     }
 
@@ -515,8 +542,13 @@ File Anonymizer::transform(const File &file, const Profile &profile, QList<Row> 
     File out = file;
     const int offset = dateOffset(file.dataset);
     process(out.dataset, profile, offset, 0, rows, record);
-    if (record && profile.dates == DateMode::Shift)
-        m_offsets.insert(pseudonym(patientKey(file.dataset)), offset);
+    if (record && profile.dates == DateMode::Shift) {
+        // Keyed by the original patient id (or name), not a one-way pseudonym:
+        // the audit is already the re-identification file, and without the
+        // secret a pseudonym cannot be matched back to a patient.
+        const QString key = patientKey(file.dataset);
+        m_offsets.insert(key.isEmpty() ? QStringLiteral("(empty)") : key, offset);
+    }
 
     // The file meta names the instance too, and must agree with the dataset.
     // Without an instance UID in the output there is nothing to agree with,
@@ -536,8 +568,21 @@ File Anonymizer::transform(const File &file, const Profile &profile, QList<Row> 
     // implementation fields must name the program that last wrote the file
     // (PS3.10 7.1), which is now anon rather than the scanner.
     for (Tag tag : {makeTag(0x0002, 0x0016), makeTag(0x0002, 0x0017), makeTag(0x0002, 0x0018),
-                    makeTag(0x0002, 0x0100), makeTag(0x0002, 0x0102)})
+                    makeTag(0x0002, 0x0026), makeTag(0x0002, 0x0027), makeTag(0x0002, 0x0028),
+                    makeTag(0x0002, 0x0035), makeTag(0x0002, 0x0036), makeTag(0x0002, 0x0100),
+                    makeTag(0x0002, 0x0102)})
         remove(out.meta, tag);
+    // An RTV instance UID in the file meta is not in the dataset, so the
+    // dataset pass never remaps it.
+    if (profile.remapUids)
+        if (const Element *rtv = find(out.meta, makeTag(0x0002, 0x0033))) {
+            const QString original = stringValue(*rtv);
+            if (!original.isEmpty() && !original.startsWith(QLatin1String("1.2.840.10008."))) {
+                if (record)
+                    m_uids.insert(original, uid(original));
+                putString(out.meta, makeTag(0x0002, 0x0033), "UI", uid(original));
+            }
+        }
     putString(out.meta, makeTag(0x0002, 0x0012), "UI", ImplementationClassUID);
     const QString version = QCoreApplication::applicationVersion();
     putString(out.meta, makeTag(0x0002, 0x0013), "SH",

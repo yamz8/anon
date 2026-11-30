@@ -105,8 +105,8 @@ int check(const QStringList &arguments) {
                           {"files", files},
                           {"skipped", QJsonArray::fromStringList(skipped)}});
     } else if (!found && !errorCount) {
-        print(stdout, tr("No PHI found in the tags of %n files. Pixel data is only checked for known risks; "
-                         "verify the output yourself before sharing it.", int(inputs.size())));
+        print(stdout, tr("No PHI found in the tags of %n files. Pixel data is only checked for known risks; verify the output yourself before sharing it.",
+                         int(inputs.size())));
     } else {
         print(stdout, tr("%n findings.", findingCount));
     }
@@ -150,13 +150,16 @@ int run(const QStringList &arguments) {
         files << entry;
     }
     if (command.parser.isSet("json")) {
-        print(QJsonObject{{"output", QFileInfo(output).absoluteFilePath()},
-                          {"audit", result.audit.isEmpty() ? QJsonValue() : QJsonValue(result.audit)},
-                          {"written", result.written},
-                          {"failed", result.failed},
-                          {"burnedInRisk", result.risky},
-                          {"files", files},
-                          {"skipped", QJsonArray::fromStringList(result.skipped)}});
+        QJsonObject summary{{"output", QFileInfo(output).absoluteFilePath()},
+                            {"audit", result.audit.isEmpty() ? QJsonValue() : QJsonValue(result.audit)},
+                            {"written", result.written},
+                            {"failed", result.failed},
+                            {"burnedInRisk", result.risky},
+                            {"files", files},
+                            {"skipped", QJsonArray::fromStringList(result.skipped)}};
+        if (!result.error.isEmpty())
+            summary.insert("error", result.error);
+        print(summary);
     } else {
         print(stdout, tr("Wrote %n anonymized files to %1.", result.written).arg(QFileInfo(output).absoluteFilePath()));
         if (!result.audit.isEmpty())
@@ -189,6 +192,7 @@ int skill(const QStringList &arguments) {
     const QDir home = QDir::home();
     const QString directory = home.filePath(".agents/skills/anon");
     QSaveFile file(directory + "/SKILL.md");
+    file.setDirectWriteFallback(false);
     if (!QDir().mkpath(directory) || !file.open(QIODevice::WriteOnly) || file.write(text) < 0 || !file.commit())
         return fail(tr("Could not write %1").arg(file.fileName()));
     print(stdout, tr("Installed %1").arg(file.fileName()));

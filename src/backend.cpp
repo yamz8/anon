@@ -3,6 +3,7 @@
 #include "dictionary.h"
 
 #include <QCoreApplication>
+#include <QEventLoopLocker>
 #include <QFileInfo>
 #include <QPointer>
 #include <QtConcurrent>
@@ -34,6 +35,7 @@ Backend::Backend(FilePicker *picker, QObject *parent) : QObject(parent), m_picke
     connect(m_picker, &FilePicker::failed, this, [this](const QString &message) { setStatus(message, true); });
     connect(&m_loading, &QFutureWatcher<LoadResult>::finished, this, &Backend::finishLoad);
     connect(&m_running, &QFutureWatcher<RunResult>::finished, this, &Backend::finishRun);
+    connect(&m_counting, &QFutureWatcher<CountResult>::finished, this, &Backend::finishCount);
 }
 
 QVariantList Backend::files() const {
@@ -48,6 +50,15 @@ QVariantList Backend::files() const {
 
 int Backend::errorCount() const {
     return int(std::count_if(m_files.begin(), m_files.end(), [](const Loaded &f) { return !f.error.isEmpty(); }));
+}
+
+QString Backend::skippedNote() const {
+    if (m_skipped.isEmpty())
+        return {};
+    QStringList shown = m_skipped.mid(0, 5);
+    if (m_skipped.size() > shown.size())
+        shown << tr("%n more were skipped.", "", int(m_skipped.size() - shown.size()));
+    return shown.join('\n');
 }
 
 int Backend::riskCount() const {
@@ -112,19 +123,28 @@ void Backend::loadPath(const QString &path) {
     setStatus(tr("Reading %1…").arg(path));
     // Only headers are read here; each file is read in full again when it is
     // anonymized, so a large series doesn't sit in memory.
-    m_loading.setFuture(QtConcurrent::run([path] {
+    const QByteArray secret = m_anonymizer.secret();
+    const Profile profile = m_profile;
+    m_loading.setFuture(QtConcurrent::run([path, secret, profile] {
+        QEventLoopLocker locker;
         LoadResult result;
         result.input = QFileInfo(path).absoluteFilePath();
         if (!QFileInfo::exists(path)) {
             result.error = tr("%1 does not exist.").arg(path);
             return result;
         }
+        Anonymizer previewer(secret);
         for (const auto &file : collectInputs(path, &result.skipped)) {
             Loaded loaded;
             loaded.path = file;
-            if (read(file, &loaded.header, &loaded.error, true))
+            int changes = 0;
+            if (read(file, &loaded.header, &loaded.error, true)) {
                 loaded.risk = burnedInRisk(loaded.header);
+                for (const auto &row : previewer.preview(loaded.header, profile))
+                    changes += row.changed;
+            }
             result.files << loaded;
+            result.changes << changes;
         }
         if (result.files.isEmpty())
             result.error = tr("No DICOM files found in %1.").arg(path);
@@ -141,7 +161,8 @@ void Backend::finishLoad() {
     }
     m_input = result.input;
     m_files = result.files;
-    m_countedProfile.reset();
+    m_fileChanges = result.changes;
+    m_countedProfile = m_profile;
     m_skipped = result.skipped;
     m_current = 0;
     m_exported = false;
@@ -161,19 +182,11 @@ void Backend::refresh() {
     m_rows.clear();
     m_diffRows.clear();
     m_changeCount = 0;
-    if (!(m_countedProfile && *m_countedProfile == m_profile)) {
-        // Every file's count, for the file list. Only headers are held, so
-        // this stays quick even for a large series.
-        m_fileChanges.clear();
-        for (const auto &file : m_files) {
-            int changes = 0;
-            if (file.error.isEmpty())
-                for (const auto &row : m_anonymizer.preview(file.header, m_profile))
-                    changes += row.changed;
-            m_fileChanges << changes;
-        }
-        m_countedProfile = m_profile;
-    }
+    // The open file is previewed here, where the table needs it. Every other
+    // file's count is a property of the profile, so it is recomputed off the
+    // GUI thread rather than on each key.
+    if (!(m_countedProfile && *m_countedProfile == m_profile))
+        recount();
     if (m_current >= 0 && m_files[m_current].error.isEmpty()) {
         for (const auto &row : m_anonymizer.preview(m_files[m_current].header, m_profile)) {
             QVariantMap map = rowMap(row);
@@ -368,6 +381,7 @@ void Backend::run(const QString &outputDirectory, const QString &auditPath) {
     const Profile profile = m_profile;
     QPointer<Backend> self(this);
     m_running.setFuture(QtConcurrent::run([=] {
+        QEventLoopLocker locker;
         Anonymizer anonymizer(secret);
         return anonymizeTree(input, outputDirectory, auditPath, profile, anonymizer, [self](int done, int total) {
             QMetaObject::invokeMethod(qApp, [self, done, total] {
@@ -400,6 +414,36 @@ void Backend::finishRun() {
     setStatus(tr("Wrote %n anonymized files.", "", result.written), false, notes.join(' '));
 }
 
+void Backend::recount() {
+    const int generation = ++m_countGeneration;
+    const auto files = m_files;
+    const Profile profile = m_profile;
+    const QByteArray secret = m_anonymizer.secret();
+    m_counting.setFuture(QtConcurrent::run([files, profile, secret, generation] {
+        QEventLoopLocker locker;
+        CountResult result;
+        result.generation = generation;
+        Anonymizer previewer(secret);
+        for (const auto &file : files) {
+            int changes = 0;
+            if (file.error.isEmpty())
+                for (const auto &row : previewer.preview(file.header, profile))
+                    changes += row.changed;
+            result.counts << changes;
+        }
+        return result;
+    }));
+}
+
+void Backend::finishCount() {
+    const CountResult result = m_counting.result();
+    if (result.generation != m_countGeneration)
+        return;
+    m_fileChanges = result.counts;
+    m_countedProfile = m_profile;
+    emit rowsChanged();
+}
+
 void Backend::setBusy(bool busy) {
     if (m_busy == busy)
         return;
@@ -417,5 +461,7 @@ void Backend::setStatus(const QString &message, bool error, const QString &note)
 void Backend::waitForIdle() {
     m_loading.waitForFinished();
     m_running.waitForFinished();
+    if (m_counting.isRunning())
+        m_counting.waitForFinished();
     QCoreApplication::processEvents();
 }

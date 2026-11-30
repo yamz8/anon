@@ -16,6 +16,7 @@ class Backend : public QObject {
     Q_PROPERTY(QString inputPath READ inputPath NOTIFY filesChanged)
     Q_PROPERTY(QVariantList files READ files NOTIFY filesChanged)
     Q_PROPERTY(int skippedCount READ skippedCount NOTIFY filesChanged)
+    Q_PROPERTY(QString skippedNote READ skippedNote NOTIFY filesChanged)
     Q_PROPERTY(int errorCount READ errorCount NOTIFY filesChanged)
     Q_PROPERTY(int riskCount READ riskCount NOTIFY filesChanged)
     Q_PROPERTY(int currentFile READ currentFile WRITE setCurrentFile NOTIFY rowsChanged)
@@ -50,6 +51,7 @@ public:
     QString inputPath() const { return m_input; }
     QVariantList files() const;
     int skippedCount() const { return int(m_skipped.size()); }
+    QString skippedNote() const;
     int errorCount() const;
     int riskCount() const;
     int currentFile() const { return m_current; }
@@ -111,7 +113,13 @@ private:
         QString input;
         QList<Loaded> files;
         QStringList skipped;
+        QVariantList changes;
         QString error;
+    };
+
+    struct CountResult {
+        int generation = 0;
+        QVariantList counts;
     };
 
     void handlePicked(int purpose, const QUrl &url);
@@ -122,6 +130,8 @@ private:
     void setStatus(const QString &message, bool error = false, const QString &note = {});
     void finishLoad();
     void finishRun();
+    void recount();
+    void finishCount();
 
     FilePicker *m_picker;
     Anonymizer m_anonymizer;
@@ -147,4 +157,6 @@ private:
     Profile m_exportedProfile;
     QFutureWatcher<LoadResult> m_loading;
     QFutureWatcher<RunResult> m_running;
+    QFutureWatcher<CountResult> m_counting;
+    int m_countGeneration = 0;
 };

@@ -14,12 +14,12 @@ Item {
     signal edit()
 
     readonly property bool removed: !header && row.removed === true
-    readonly property color phiColor: "#ef6461"
+    readonly property color phiColor: theme.colors.red
     implicitHeight: header ? 32 : 30
 
     Rectangle {
         anchors.fill: parent
-        color: root.header ? "#121215" : root.striped ? "#121215" : "transparent"
+        color: root.header || root.striped ? Qt.rgba(theme.foreground.r, theme.foreground.g, theme.foreground.b, 0.04) : "transparent"
     }
     Rectangle {
         anchors.fill: parent
@@ -54,7 +54,7 @@ Item {
             text: root.header ? qsTr("Tag") : root.row.tag
             font.family: root.header ? Qt.application.font.family : "monospace"
             font.bold: !root.header && root.row.phi === true
-            color: root.header ? "#8b8b94" : root.row.phi ? root.phiColor : "#8b8b94"
+            color: root.header ? theme.colors.muted : root.row.phi ? root.phiColor : theme.colors.muted
         }
         Label {
             Layout.preferredWidth: Math.max(150, root.width * 0.24)
@@ -62,7 +62,7 @@ Item {
             leftPadding: root.header ? 0 : (root.row.depth || 0) * 14
             text: root.header ? qsTr("Name") : (root.row.depth > 0 ? "› " : "") + root.row.name
             elide: Text.ElideRight
-            color: root.header ? "#8b8b94" : "#e6e6ea"
+            color: root.header ? theme.colors.muted : theme.foreground
         }
         Label {
             Layout.fillWidth: true
@@ -72,12 +72,12 @@ Item {
             elide: Text.ElideRight
             font.strikeout: root.removed
             // The new value is what gets shared, so it is the bright one.
-            color: "#8b8b94"
+            color: theme.colors.muted
         }
         Label {
             Layout.preferredWidth: 84
             text: root.header ? qsTr("Action") : win.actionLabel(root.row.action)
-            color: root.header ? "#8b8b94" : win.actionColor(root.row.action)
+            color: root.header ? theme.colors.muted : win.actionColor(root.row.action)
             font.bold: !root.header && root.row.action !== "keep"
             elide: Text.ElideRight
         }
@@ -91,7 +91,7 @@ Item {
             textFormat: Text.PlainText
             elide: Text.ElideRight
             font.italic: !root.header && root.row.changed && root.row.value === ""
-            color: root.header ? "#8b8b94" : root.row.changed ? win.actionColor(root.row.action) : "#e6e6ea"
+            color: root.header ? theme.colors.muted : root.row.changed ? win.actionColor(root.row.action) : theme.foreground
         }
     }
 }

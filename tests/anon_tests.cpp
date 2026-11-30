@@ -1,9 +1,12 @@
+#include <QColor>
 #include <QCryptographicHash>
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLocalServer>
+#include <QLocalSocket>
 #include <QTemporaryDir>
 #include <QtEndian>
 #include <QtTest>
@@ -203,19 +206,60 @@ private slots:
     {
         QTemporaryDir dir;
         File file = synthetic(Spec{});
-        putString(file.meta, makeTag(0x0002, 0x0010), "UI", "1.2.840.10008.1.2.4.50");
-        const QString path = write(dir.filePath("in/jpeg.dcm"), file);
+        putString(file.meta, makeTag(0x0002, 0x0010), "UI", "1.2.840.10008.1.2.2");
+        const QString path = write(dir.filePath("in/big.dcm"), file);
 
         File parsed;
         QString error;
         QVERIFY(!read(path, &parsed, &error));
-        QVERIFY2(error.contains("JPEG Baseline"), qPrintable(error));
+        QVERIFY2(error.contains("Explicit VR Big Endian"), qPrintable(error));
+        QVERIFY(error.contains("Unsupported transfer syntax"));
 
         Anonymizer anonymizer;
         const RunResult result = anonymizeTree(dir.filePath("in"), dir.filePath("out"), {}, Profile(), anonymizer);
         QCOMPARE(result.written, 0);
         QCOMPARE(result.failed, 1);
         QVERIFY(result.files[0].error.contains("Unsupported transfer syntax"));
+    }
+
+    void copiesCompressedPixelsAndCleansTags()
+    {
+        File file = synthetic(Spec{});
+        file.transferSyntax = "1.2.840.10008.1.2.4.50";
+        putString(file.meta, makeTag(0x0002, 0x0010), "UI", file.transferSyntax);
+        putString(file.meta, makeTag(0x0002, 0x0026), "UR", "dicom://pacs.example/ae");
+        putString(file.meta, makeTag(0x0002, 0x0033), "UI", "1.2.826.0.1.3680043.9.7777.rtv");
+        QByteArray fragments = u16(0xFFFE) + u16(0xE000) + QByteArray(4, '\0');
+        const QByteArray frame("\xff\xd8 fake frame \xff\xd9");
+        QByteArray length(4, '\0');
+        qToLittleEndian(quint32(frame.size() + frame.size() % 2), length.data());
+        fragments += u16(0xFFFE) + u16(0xE000) + length + frame;
+        if (frame.size() % 2)
+            fragments.append('\0');
+        fragments += u16(0xFFFE) + u16(0xE0DD) + QByteArray(4, '\0');
+        Element pixels = binary(PixelData, "OB", fragments);
+        pixels.encapsulated = true;
+        put(file.dataset, pixels);
+        putString(file.dataset, makeTag(0x0010, 0x0033), "LO", "Showa 45.1.15");
+        putString(file.dataset, makeTag(0x6000, 0x1500), "LO", "SMITH^JANE");
+        putString(file.dataset, makeTag(0x0020, 0x0242), "UI", "1.2.826.0.1.3680043.9.7777.99");
+
+        File parsed;
+        QString error;
+        QVERIFY2(parse(serialize(file), &parsed, &error), qPrintable(error));
+        QVERIFY(find(parsed.dataset, PixelData)->encapsulated);
+        QCOMPARE(find(parsed.dataset, PixelData)->value, fragments);
+
+        Anonymizer anonymizer;
+        const File out = anonymizer.apply(parsed, Profile());
+        QCOMPARE(find(out.dataset, PixelData)->value, fragments);
+        QCOMPARE(string(out.dataset, PatientName), QString());
+        QVERIFY(!find(out.dataset, makeTag(0x0010, 0x0033)));
+        QVERIFY(!find(out.dataset, makeTag(0x6000, 0x1500)));
+        QVERIFY(string(out.dataset, makeTag(0x0020, 0x0242)).startsWith("2.25."));
+        QVERIFY(!find(out.meta, makeTag(0x0002, 0x0026)));
+        QVERIFY(string(out.meta, makeTag(0x0002, 0x0033)).startsWith("2.25."));
+        QCOMPARE(out.transferSyntax, file.transferSyntax);
     }
 
     void removesAndEmptiesTags()
@@ -315,6 +359,24 @@ private slots:
         QVERIFY2(parse(serialize(implicit), &parsed, &error), qPrintable(error));
         QCOMPARE(find(parsed.dataset, makeTag(0x0014, 0x2006))->vr, QByteArray("PN"));
         QVERIFY(!find(anonymizer.apply(parsed, Profile()).dataset, makeTag(0x0014, 0x2006)));
+
+        // Explicit VR, defined-length UN, whose items are implicit VR.
+        const QByteArray nameValue("SECRET^NAME ");
+        QByteArray nameLength(4, '\0');
+        qToLittleEndian(quint32(nameValue.size()), nameLength.data());
+        const QByteArray name = u16(0x0010) + u16(0x0010) + nameLength + nameValue;
+        QByteArray itemLength(4, '\0');
+        qToLittleEndian(quint32(name.size()), itemLength.data());
+        const QByteArray item = u16(0xFFFE) + u16(0xE000) + itemLength + name;
+        QByteArray unLength(4, '\0');
+        qToLittleEndian(quint32(item.size()), unLength.data());
+        const QByteArray un = u16(0x0018) + u16(0x9999) + QByteArray("UN") + u16(0) + unLength + item;
+        QByteArray explicitBytes = serialize(synthetic(Spec{})) + un;
+        QVERIFY2(parse(explicitBytes, &parsed, &error), qPrintable(error));
+        const Element *unknown = find(parsed.dataset, makeTag(0x0018, 0x9999));
+        QVERIFY(unknown);
+        QCOMPARE(unknown->vr, QByteArray("SQ"));
+        QVERIFY(!serialize(anonymizer.apply(parsed, Profile())).contains("SECRET^NAME"));
     }
 
     void replacesTheMetaUidWithoutAnInstanceUid()
@@ -546,17 +608,64 @@ private slots:
             found << finding.tag;
         QVERIFY(found.contains(StudyInstanceUID));
 
-        for (DateMode mode : {DateMode::Clean, DateMode::Shift}) {
-            Profile profile;
-            profile.dates = mode;
-            const File out = anonymizer.apply(original, profile);
-            // Through the file format, as anon check reads it.
-            File reread;
-            QString error;
-            QVERIFY(parse(serialize(out), &reread, &error, true));
-            const auto remaining = anonymizer.check(reread, Profile());
-            QVERIFY2(remaining.isEmpty(), qPrintable(remaining.isEmpty() ? QString() : remaining[0].name));
-        }
+        Profile clean;
+        const File cleaned = anonymizer.apply(original, clean);
+        File reread;
+        QString error;
+        QVERIFY(parse(serialize(cleaned), &reread, &error, true));
+        QVERIFY(anonymizer.check(reread, clean).isEmpty());
+
+        // Shift keeps study dates, so the default (clean) profile must still
+        // report them. A file that merely claims MODIFIED does not get a pass.
+        Profile shift;
+        shift.dates = DateMode::Shift;
+        const File shifted = anonymizer.apply(original, shift);
+        QVERIFY(parse(serialize(shifted), &reread, &error, true));
+        QVERIFY(anonymizer.check(reread, shift).isEmpty());
+        QList<Tag> flagged;
+        for (const auto &finding : anonymizer.check(reread, clean))
+            flagged << finding.tag;
+        QVERIFY(flagged.contains(StudyDate));
+
+        File forged = original;
+        putString(forged.dataset, makeTag(0x0028, 0x0303), "CS", "MODIFIED");
+        putString(forged.dataset, makeTag(0x0012, 0x0062), "CS", "YES");
+        putString(forged.dataset, makeTag(0x0012, 0x0063), "LO", "Basic Application Confidentiality Profile");
+        flagged.clear();
+        for (const auto &finding : anonymizer.check(forged, clean))
+            flagged << finding.tag;
+        QVERIFY(flagged.contains(makeTag(0x0010, 0x0030)));
+        QVERIFY(flagged.contains(StudyDate));
+    }
+
+    void shiftFollowsTheOptionAndTheAuditNamesThePatient()
+    {
+        QTemporaryDir dir;
+        File file = synthetic(Spec{.date = "20240110"});
+        putString(file.dataset, makeTag(0x0010, 0x0032), "TM", "083015");
+        putString(file.dataset, makeTag(0x0010, 0x0033), "LO", "Showa 45.1.15");
+        write(dir.filePath("in/a.dcm"), file);
+
+        Profile profile;
+        profile.dates = DateMode::Shift;
+        Anonymizer anonymizer;
+        const RunResult result = anonymizeTree(dir.filePath("in"), dir.filePath("out"), dir.filePath("audit.json"),
+                                               profile, anonymizer);
+        QVERIFY2(result.error.isEmpty(), qPrintable(result.error));
+        const File out = outputFor(result, "a.dcm");
+        QCOMPARE(string(out.dataset, makeTag(0x0010, 0x0030)), QString());
+        QVERIFY(!find(out.dataset, makeTag(0x0010, 0x0032)));
+        QVERIFY(!find(out.dataset, makeTag(0x0010, 0x0033)));
+        const QDate shifted = QDate::fromString(string(out.dataset, StudyDate), "yyyyMMdd");
+        QVERIFY(shifted.isValid());
+        QVERIFY(shifted < QDate(2024, 1, 10));
+        QCOMPARE(string(out.dataset, StudyTime), QString("101500"));
+
+        QFile auditFile(dir.filePath("audit.json"));
+        QVERIFY(auditFile.open(QIODevice::ReadOnly));
+        const QJsonObject offsets = QJsonDocument::fromJson(auditFile.readAll()).object().value("dateOffsetDays").toObject();
+        QCOMPARE(offsets.value("SYN-0001").toInt(), anonymizer.dateOffset(file.dataset));
+        QVERIFY(!offsets.contains(""));
     }
 
     void profilesRoundTrip()
@@ -658,32 +767,60 @@ private slots:
     {
         QTemporaryDir dir;
         Theme theme(dir.path());
-        QCOMPARE(theme.accent(), QString("#FFD60A"));
-        QCOMPARE(theme.accentForeground(), QString("black"));
+        QCOMPARE(theme.accent(), QColor("#FFD60A"));
+        QCOMPARE(theme.accentForeground(), QColor("black"));
+        QCOMPARE(theme.background(), QColor("#0e0e10"));
+        QVERIFY(!theme.light());
+        QCOMPARE(theme.textSize(), 12);
+        QCOMPARE(theme.radius(), 0);
     }
 
-    void themeReadsAccent()
+    void themeReadsThePalette()
     {
         QTemporaryDir dir;
         QDir(dir.path()).mkpath("theme");
-        writeText(dir.path() + "/theme/colors.toml", "accent = \"#112233\"\n");
+        writeText(dir.path() + "/theme/colors.toml", "mode = \"light\"\n"
+                                                     "accent = \"#112233\"\n"
+                                                     "bg = #fafafa # paper\n"
+                                                     "foreground = '#202020'\n"
+                                                     "color1 = \"#aa0000\"\n");
+        writeText(dir.path() + "/theme/shell.toml", "[font]\nbase-size = 16\n");
         Theme theme(dir.path());
-        QCOMPARE(theme.accent(), QString("#112233"));
-        QCOMPARE(theme.accentForeground(), QString("white"));
+        QCOMPARE(theme.accent(), QColor("#112233"));
+        QCOMPARE(theme.accentForeground(), QColor("white"));
+        QCOMPARE(theme.background(), QColor("#fafafa"));
+        QCOMPARE(theme.foreground(), QColor("#202020"));
+        QCOMPARE(theme.colors().value("red").value<QColor>(), QColor("#aa0000"));
+        QVERIFY(theme.light());
+        QCOMPARE(theme.textSize(), 16);
     }
 
-    void themeFollowsHyprlandRounding()
+    void themeAsksHyprlandAgainOnlyWhenItReloads()
     {
-        QTemporaryDir dir;
-        const QString response = dir.filePath("response.json"), command = dir.filePath("hyprctl");
-        writeText(command, "#!/bin/sh\ncat '" + response.toUtf8() + "'\n");
+        QTemporaryDir dir, hypr;
+        const QString command = hypr.filePath("hyprctl");
+        writeText(hypr.filePath("response.json"), "{\"int\":4}");
+        writeText(command, "#!/bin/sh\necho >> '" + hypr.filePath("calls").toUtf8() + "'\ncat '" +
+                               hypr.filePath("response.json").toUtf8() + "'\n");
         QVERIFY(QFile::setPermissions(command, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
-        writeText(response, "{\"int\":0}");
+        QLocalServer events;
+        QVERIFY(events.listen(hypr.filePath("events.sock")));
 
-        Theme theme(dir.path(), nullptr, command);
-        QCOMPARE(theme.radius(), 0);
-        writeText(response, "{\"int\":6}");
-        QTRY_COMPARE(theme.radius(), 6);
+        Theme theme(dir.path(), nullptr, command, events.fullServerName());
+        QTRY_VERIFY(events.hasPendingConnections());
+        QLocalSocket *socket = events.nextPendingConnection();
+        QTRY_COMPARE(theme.radius(), 4);
+
+        writeText(hypr.filePath("response.json"), "{\"int\":10}");
+        QTest::qWait(300);
+        QCOMPARE(theme.radius(), 4);
+        socket->write("activewindow>>kitty,~\nconfigrel");
+        socket->flush();
+        QTest::qWait(100);
+        QCOMPARE(theme.radius(), 4);
+        socket->write("oaded>>\n");
+        socket->flush();
+        QTRY_COMPARE(theme.radius(), 10);
     }
 
     void translatorFallsBackToEnglish()
@@ -706,6 +843,31 @@ private slots:
         QCOMPARE(translator.translate("Main", "Save"), QString("Salvar"));
         QCOMPARE(translator.translate("Main", "Open"), QString("Abrir"));
         QVERIFY(translator.translate("Main", "Quit").isNull());
+    }
+
+    void catalogsCoverTheSources()
+    {
+        QStringList sources;
+        for (const auto &name : QDir(QStringLiteral(SRCDIR "/../src")).entryList({"*.qml", "*.cpp", "*.h"}))
+            sources << QStringLiteral(SRCDIR "/../src/") + name;
+        QFile english(QStringLiteral(SRCDIR "/../src/i18n/en.json"));
+        QVERIFY(english.open(QIODevice::ReadOnly));
+        const QJsonObject catalog = QJsonDocument::fromJson(english.readAll()).object();
+        const QRegularExpression call(QStringLiteral("\\b(?:qsTr|tr)\\(\\s*\"((?:\\\\.|[^\"\\\\])*)\""));
+        QStringList missing;
+        for (const auto &path : sources) {
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::ReadOnly));
+            const QString text = QString::fromUtf8(file.readAll());
+            for (auto it = call.globalMatch(text); it.hasNext();) {
+                QString source = it.next().captured(1);
+                source.replace(QStringLiteral("\\\""), QStringLiteral("\""));
+                source.replace(QStringLiteral("\\\\"), QStringLiteral("\\"));
+                if (!catalog.contains(source))
+                    missing << QFileInfo(path).fileName() + ": " + source;
+            }
+        }
+        QVERIFY2(missing.isEmpty(), qPrintable(missing.join('\n')));
     }
 
     void shippedCatalogsAreValid()

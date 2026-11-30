@@ -176,6 +176,7 @@ RunResult anonymizeTree(const QString &input, const QString &outputDirectory, co
             continue;
         }
         QSaveFile save(target);
+        save.setDirectWriteFallback(false);
         if (!save.open(QIODevice::WriteOnly) || !write(anonymized, &save) || !save.commit()) {
             file.error = tr("Could not write %1: %2").arg(target, save.errorString());
             ++result.failed;
@@ -214,6 +215,7 @@ RunResult anonymizeTree(const QString &input, const QString &outputDirectory, co
         };
         QDir().mkpath(QFileInfo(auditPath).absolutePath());
         QSaveFile save(auditPath);
+        save.setDirectWriteFallback(false);
         if (!save.open(QIODevice::WriteOnly) || save.write(QJsonDocument(audit).toJson()) < 0 || !save.commit())
             result.error = tr("Could not write the audit file %1: %2").arg(auditPath, save.errorString());
         else

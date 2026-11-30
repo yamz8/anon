@@ -37,6 +37,10 @@ def tag(value):
     return int(match.group(1) + match.group(2), 16) if match else None
 
 
+def repeating(value):
+    return bool(re.fullmatch(r"\([0-9A-FxX]{4},[0-9A-FxX]{4}\)", value)) or value.startswith("(gggg,eeee)")
+
+
 def vr(value):
     # "US or SS" and the like: the first is what implicit VR files mostly hold.
     first = value.split(" or ")[0].strip()
@@ -56,16 +60,37 @@ def main():
         if number is not None and row.get("Keyword"):
             registry[number] = (row["Keyword"], vr(row.get("VR", "")))
     profile = {}
+    longitudinal = []
+    repeating_rows = []
     for row in tables(os.path.join(folder, "part15.xml"), {"table_E.1-1"}):
-        number = tag(row.get("Tag", ""))
+        raw = row.get("Tag", "")
+        number = tag(raw)
         # Command and directory groups never reach anon.
         if number is not None and number >> 16 not in (0x0000, 0x0004):
             profile[number] = FOLD[row["Basic Prof."]]
+            if row.get("Rtn. Long. Modif. Dates Opt.", "").strip():
+                longitudinal.append(number)
+        elif repeating(raw):
+            repeating_rows.append((raw, row.get("Attribute Name", ""), row.get("Basic Prof.", "")))
+    if repeating_rows:
+        print("repeating groups (handled in the anonymizer, not as dictionary rows):")
+        for raw, name, action in repeating_rows:
+            print(f"  {raw} {name} {action}")
 
     source = open(CPP).read()
     pattern = re.compile(r'    \{0x([0-9A-F]{8}), "(\w\w)", "(\w+)", (\'.\'|0)\},\n')
     entries = {int(m.group(1), 16): m.group(0) for m in pattern.finditer(source)}
     added = 0
+    filled = 0
+    for number, action in profile.items():
+        line = entries.get(number)
+        if not line or ", 0}," not in line or not action:
+            continue
+        # A tag added from PS3.6 before the profile listed it would otherwise
+        # stay "keep" forever. Fill only an empty action; a stricter choice
+        # already in the file is left alone.
+        entries[number] = line.replace(", 0},", f", {action!r}}},", 1)
+        filled += 1
     for number in sorted(set(registry) | set(profile)):
         if number in entries or number >> 16 in (0x0000, 0x0004):
             continue
@@ -85,8 +110,18 @@ def main():
             body += "\n"
         body += entries[number]
         last = number >> 16
-    open(CPP, "w").write(source[:start] + body + source[end:])
-    print(f"added {added}, {len(entries)} entries")
+    text = source[:start] + body + source[end:]
+    begin, end_mark = text.find("// BEGIN longitudinal\n"), text.find("// END longitudinal\n")
+    if begin >= 0 and end_mark > begin and longitudinal:
+        block = "// BEGIN longitudinal\n// Tags the PS3.15 longitudinal date options apply to.\n"
+        block += "// Generated from the standard; bin/update-dictionary refreshes this list.\n"
+        block += "static const Tag temporalOptionTags[] = {\n"
+        block += "".join(f"    0x{number:08X}{',' if i + 1 < len(longitudinal) else ''}\n"
+                         for i, number in enumerate(sorted(longitudinal)))
+        block += "};\n\n"
+        text = text[:begin] + block + text[end_mark:]
+    open(CPP, "w").write(text)
+    print(f"added {added}, filled {filled} empty actions, {len(entries)} entries, {len(longitudinal)} longitudinal tags")
 
 
 main()

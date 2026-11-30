@@ -60,7 +60,11 @@ for rel, src, dst in pairs:
     except Exception as e:
         bad(f"{rel}: pydicom refuses output: {e}"); continue
     r = gdcm.Reader(); r.SetFileName(dst)
-    if not r.Read():
+    # The compressed fixtures are not decodable images. gdcm may refuse them;
+    # pydicom still has to parse the dataset, and the fragments must be intact.
+    syntax = str(ds.file_meta.TransferSyntaxUID)
+    compressed = syntax.startswith("1.2.840.10008.1.2.4") or syntax.startswith("1.2.840.10008.1.2.5")
+    if not r.Read() and not compressed:
         bad(f"{rel}: gdcm refuses output")
     src_ds = pydicom.dcmread(src)
     outs[rel] = ds

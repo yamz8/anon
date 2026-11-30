@@ -87,8 +87,10 @@ public:
         }
 
         if (length == Undefined) {
+            if (element.vr == "OB" || element.vr == "OW")
+                return readEncapsulated(element);
             if (element.vr != "SQ" && element.vr != "UN")
-                return fail(tr("Element %1 holds encapsulated (compressed) data, which is not supported.")
+                return fail(tr("Element %1 has an undefined length, which is not supported.")
                                 .arg(tagString(element.tag)));
             element.vr = "SQ";
             return readSequence(element, -1, sequenceIsImplicit, depth);
@@ -98,10 +100,11 @@ public:
         if (element.vr == "SQ")
             return readSequence(element, pos + length, implicit, depth);
 
-        // Implicit VR leaves sequences the dictionary doesn't know looking like
-        // opaque bytes. Read them as a sequence when they start like one, so
-        // UIDs and names inside are not passed through untouched.
-        if (implicit && element.vr == "UN" && length >= 8 && readTagAt(pos) == Item) {
+        // A sequence a writer didn't know is stored as UN. Implicit VR has no
+        // other choice; explicit VR toolkits do it too, with a defined length.
+        // Items inside are implicit VR (PS3.5 6.2.2). Read them when they
+        // start like a sequence, so names inside are not passed through.
+        if (element.vr == "UN" && length >= 8 && readTagAt(pos) == Item) {
             Reader probe(m_bytes, m_headerOnly);
             probe.pos = pos;
             Element candidate = element;
@@ -183,6 +186,34 @@ public:
         return true;
     }
 
+    // Compressed pixel data is a sequence of items, not a dataset. Keep the
+    // bytes, delimiter included, so they can be written back unchanged.
+    bool readEncapsulated(Element &element) {
+        const qint64 start = pos;
+        while (true) {
+            if (!remaining(8))
+                return fail(tr("Element %1 ends in the middle of its compressed data.").arg(tagString(element.tag)));
+            const Tag tag = readTag();
+            const quint32 length = readU32();
+            if (tag == SequenceDelimiter) {
+                if (length != 0)
+                    return fail(tr("Element %1 has a compressed-data delimiter with a length.").arg(tagString(element.tag)));
+                break;
+            }
+            if (tag != Item)
+                return fail(tr("Element %1 holds something other than compressed fragments.").arg(tagString(element.tag)));
+            if (length == Undefined || !remaining(length))
+                return fail(tr("Element %1 has a compressed fragment that doesn't fit.").arg(tagString(element.tag)));
+            pos += length;
+        }
+        element.encapsulated = true;
+        if (m_headerOnly && element.tag == PixelData)
+            element.skipped = pos - start;
+        else
+            element.value = QByteArray(m_data + start, pos - start);
+        return true;
+    }
+
 private:
     bool fail(const QString &message) {
         if (error.isEmpty())
@@ -241,6 +272,17 @@ QByteArray valueHeader(const Element &element, bool implicit, QByteArray *value)
 
 void writeElement(QByteArray &out, const Element &element, bool implicit) {
     appendTag(out, element.tag);
+    if (element.encapsulated) {
+        Q_ASSERT(element.skipped < 0);
+        if (!implicit) {
+            const QByteArray vr = element.vr == "OW" ? element.vr : QByteArray("OB");
+            out.append(vr);
+            appendU16(out, 0);
+        }
+        appendU32(out, Undefined);
+        out.append(element.value);
+        return;
+    }
     if (element.vr == "SQ") {
         // Sequences and items are written with undefined lengths, which is
         // valid in both transfer syntaxes and needs no length bookkeeping.
@@ -276,6 +318,21 @@ QString numbers(const QByteArray &bytes) {
     if (count > 8)
         values << QStringLiteral("…");
     return values.join('\\');
+}
+
+// Compressed transfer syntaxes still store the dataset as explicit VR little
+// endian; only the pixel data is encapsulated. Big endian and deflated are not.
+bool littleEndianSyntax(const QString &uid, bool *implicit) {
+    if (uid == QLatin1String(ImplicitLittleEndian)) {
+        *implicit = true;
+        return true;
+    }
+    if (uid == QLatin1String(ExplicitLittleEndian) || uid.startsWith(QLatin1String("1.2.840.10008.1.2.4")) ||
+        uid == QLatin1String("1.2.840.10008.1.2.5") || uid.startsWith(QLatin1String("1.2.840.10008.1.2.5."))) {
+        *implicit = false;
+        return true;
+    }
+    return false;
 }
 
 }
@@ -318,13 +375,13 @@ bool parse(const QByteArray &bytes, File *file, QString *error, bool headerOnly)
         *error = tr("The file meta information names no transfer syntax.");
         return false;
     }
-    if (file->transferSyntax != QLatin1String(ImplicitLittleEndian) &&
-        file->transferSyntax != QLatin1String(ExplicitLittleEndian)) {
-        *error = tr("Unsupported transfer syntax: %1 (%2). Only uncompressed little endian files can be anonymized.")
+    bool implicit = false;
+    if (!littleEndianSyntax(file->transferSyntax, &implicit)) {
+        *error = tr("Unsupported transfer syntax: %1 (%2). Big endian and deflated files cannot be anonymized.")
                      .arg(transferSyntaxName(file->transferSyntax), file->transferSyntax);
         return false;
     }
-    if (!reader.readDataset(file->dataset, reader.size(), file->implicitVr(), 0)) {
+    if (!reader.readDataset(file->dataset, reader.size(), implicit, 0)) {
         *error = reader.error;
         return false;
     }
@@ -369,6 +426,14 @@ bool write(const File &file, QIODevice *device) {
     for (const auto &element : file.dataset) {
         QByteArray bytes;
         if (element.vr == "SQ") {
+            writeElement(bytes, element, file.implicitVr());
+            if (device->write(bytes) != bytes.size())
+                return false;
+            continue;
+        }
+        if (element.encapsulated) {
+            if (element.skipped >= 0)
+                return false;
             writeElement(bytes, element, file.implicitVr());
             if (device->write(bytes) != bytes.size())
                 return false;
